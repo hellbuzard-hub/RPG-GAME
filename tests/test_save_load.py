@@ -1,0 +1,139 @@
+import json
+import random
+from pathlib import Path
+
+import pytest
+
+from rpg.core.errors import SaveError
+from rpg.core.events import EventBus
+from rpg.core.geometry import Vec2
+from rpg.data.definitions import EquipSlot
+from rpg.data.loader import GameData
+from rpg.entities.player import Player
+from rpg.systems.save_load import (
+    SAVE_DIR_ENV,
+    default_save_path,
+    load_game,
+    save_game,
+    snapshot,
+)
+from rpg.world.world import World
+
+
+@pytest.fixture
+def world(game_data: GameData) -> World:
+    player = Player.create(game_data.classes["rogue"], game_data, Vec2())
+    w = World(game_data, player, game_data.config.starting_map, random.Random(), EventBus())
+    w.place_player_at_start()
+    return w
+
+
+def load(path: Path, game_data: GameData) -> World:
+    return load_game(path, game_data, random.Random(), EventBus())
+
+
+def write_save(path: Path, world: World, **overrides: object) -> None:
+    data = snapshot(world)
+    data["player"].update(overrides)
+    path.write_text(json.dumps(data))
+
+
+def test_round_trip_preserves_progress(world: World, game_data: GameData, tmp_path: Path) -> None:
+    p = world.player
+    p.gain_xp(60)
+    p.hp -= 10
+    p.gold = 42
+    p.inventory.add("wolf_pelt", 5)
+    p.equipment.equip(game_data.items["chainmail"])
+    p.position = p.position + Vec2(8, 0)
+    world.flags.add("elder_gift")
+    world.defeated.update({0, 3})
+
+    path = tmp_path / "save.json"
+    save_game(world, path)
+    restored = load(path, game_data)
+
+    q = restored.player
+    assert (q.class_def.id, q.level, q.progression.xp, q.hp, q.gold) == (
+        "rogue",
+        p.level,
+        p.progression.xp,
+        p.hp,
+        42,
+    )
+    assert q.position == p.position
+    assert q.inventory.count("wolf_pelt") == 5
+    assert q.inventory.count("health_potion") == 4
+    assert q.equipment.get(EquipSlot.ARMOR) is game_data.items["chainmail"]
+    assert q.equipment.get(EquipSlot.WEAPON) is game_data.items["twin_daggers"]
+    assert restored.flags == {"elder_gift"}
+    assert restored.defeated == {0, 3}
+    assert len(restored.enemies) == len(world.enemies) - 2
+
+
+def test_save_overwrites_atomically(world: World, tmp_path: Path) -> None:
+    path = tmp_path / "nested" / "save.json"
+    save_game(world, path)
+    save_game(world, path)
+    assert [f.name for f in path.parent.iterdir()] == ["save.json"]
+
+
+def test_save_to_unwritable_location(world: World, tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a directory")
+    with pytest.raises(SaveError, match="Could not write save"):
+        save_game(world, blocker / "save.json")
+
+
+def test_missing_file(game_data: GameData, tmp_path: Path) -> None:
+    with pytest.raises(SaveError, match="No save file"):
+        load(tmp_path / "nope.json", game_data)
+
+
+def test_corrupt_json(game_data: GameData, tmp_path: Path) -> None:
+    path = tmp_path / "save.json"
+    path.write_text("{ truncated")
+    with pytest.raises(SaveError, match="unreadable"):
+        load(path, game_data)
+
+
+def test_unsupported_version(world: World, game_data: GameData, tmp_path: Path) -> None:
+    path = tmp_path / "save.json"
+    data = snapshot(world)
+    data["version"] = 99
+    path.write_text(json.dumps(data))
+    with pytest.raises(SaveError, match="Unsupported save version 99"):
+        load(path, game_data)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"class_id": "necromancer"}, "Unknown class"),
+        ({"inventory": [{"item": "ghost_item", "quantity": 1}]}, "Unknown item"),
+        ({"equipment": {"weapon": "health_potion"}}, "cannot be equipped"),
+        ({"hp": "full"}, "wrong type"),
+        ({"position": [1]}, "invalid"),
+    ],
+)
+def test_invalid_contents(
+    world: World, game_data: GameData, tmp_path: Path, overrides: dict[str, object], message: str
+) -> None:
+    path = tmp_path / "save.json"
+    write_save(path, world, **overrides)
+    with pytest.raises(SaveError, match=message):
+        load(path, game_data)
+
+
+def test_player_saved_inside_wall_is_moved_to_start(
+    world: World, game_data: GameData, tmp_path: Path
+) -> None:
+    path = tmp_path / "save.json"
+    write_save(path, world, position=[1.0, 1.0])  # top-left corner is a tree
+    restored = load(path, game_data)
+    assert not restored.tilemap.collides(restored.player.hitbox)
+
+
+def test_default_save_path_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(SAVE_DIR_ENV, str(tmp_path))
+    assert default_save_path() == tmp_path / "save.json"

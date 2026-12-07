@@ -178,10 +178,10 @@ def _parse_choice(raw: Any, source: str) -> DialogueChoice:
     give = _parse_stack(raw["give_item"], f"{source}.give_item") if r.has("give_item") else None
     return DialogueChoice(
         text=r.string("text"),
-        next_node=r.opt_str("next"),
+        next_node=r.opt_string("next"),
         give_item=give,
-        set_flag=r.opt_str("set_flag"),
-        hide_if_flag=r.opt_str("hide_if_flag"),
+        set_flag=r.opt_string("set_flag"),
+        hide_if_flag=r.opt_string("hide_if_flag"),
     )
 
 

@@ -41,7 +41,7 @@ class JsonReader:
         """Read a string field."""
         return str(self._get(key, str, ... if default is None else default))
 
-    def opt_str(self, key: str) -> str | None:
+    def opt_string(self, key: str) -> str | None:
         """Read an optional string field."""
         value = self._get(key, str, None)
         return None if value is None else str(value)
