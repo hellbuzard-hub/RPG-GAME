@@ -88,7 +88,11 @@ class LootEntry:
 
 @dataclass(frozen=True, slots=True)
 class EnemyDef:
-    """Template for an enemy type, including its AI tuning."""
+    """Template for an enemy type, including its AI tuning.
+
+    ``knockback_resist`` (0-1) is the fraction of knockback ignored: heavy
+    enemies can't be stun-locked by repeated hits.
+    """
 
     id: str
     name: str
@@ -99,6 +103,7 @@ class EnemyDef:
     aggro_radius: float
     attack_range: float
     attack_cooldown: float
+    knockback_resist: float = 0.0
     loot: tuple[LootEntry, ...] = ()
 
 

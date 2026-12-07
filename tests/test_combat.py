@@ -125,3 +125,39 @@ def test_drop_loot_creates_pickups(combat: CombatSystem, game_data: GameData) ->
     pickups = combat.drop_loot(Enemy.spawn(definition, Vec2(50, 50)))
     assert len(pickups) == 1
     assert pickups[0].item_id == "wolf_pelt"
+
+
+def test_heavy_enemies_resist_knockback(game_data: GameData) -> None:
+    skeleton = spawn(game_data, "skeleton", Vec2(0, 0))
+    slime = spawn(game_data, "slime", Vec2(0, 0))
+    skeleton.apply_knockback(Vec2(1, 0), speed=100, duration=0.1)
+    slime.apply_knockback(Vec2(1, 0), speed=100, duration=0.1)
+    assert skeleton.knockback.x == pytest.approx(15)
+    assert slime.knockback.x == pytest.approx(100)
+
+
+def test_strike_lands_with_small_leeway(
+    combat: CombatSystem, player: Player, game_data: GameData
+) -> None:
+    goblin = spawn(game_data, "goblin", player.position + Vec2(28 + 10, 0))  # range 28
+    assert combat.enemy_strike(goblin, player) is not None
+
+
+def test_enemy_is_not_stun_locked(game_data: GameData) -> None:
+    """Regression: knockback from repeated player hits used to push enemies out of
+    range before every telegraphed strike, so a hero holding attack took no damage."""
+    from rpg.core.input import InputState
+    from rpg.world.world import World
+
+    bus = EventBus()
+    hurt: list[Event] = []
+    bus.subscribe("player_hurt", hurt.append)
+    player = Player.create(game_data.classes["knight"], game_data, Vec2())
+    world = World(game_data, player, game_data.config.starting_map, random.Random(1), bus)
+    world.enemies.clear()
+    player.position = world.tilemap.tile_center(16, 16)
+    player.facing = Vec2(1, 0)
+    world.enemies.append(spawn(game_data, "skeleton", player.position + Vec2(30, 0)))
+    for _ in range(5 * 60):
+        world.update(1 / 60, InputState(attack=True))
+    assert hurt

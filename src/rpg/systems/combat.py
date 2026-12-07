@@ -16,6 +16,9 @@ from rpg.systems.damage import DamageResult, DamageRules, calculate_damage
 
 ENEMY_WINDUP_SECONDS = 0.35
 """How long an enemy telegraphs an attack before it lands."""
+STRIKE_LEEWAY = 12.0
+"""Extra reach when a telegraphed attack lands, so a small nudge during the windup
+doesn't always make it whiff."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +95,8 @@ class CombatSystem:
 
     def enemy_strike(self, enemy: Enemy, player: Player) -> Hit | None:
         """Land an enemy's telegraphed attack if the player is still in range."""
-        if not enemy.is_alive or enemy.distance_to(player) > enemy.definition.attack_range:
+        reach = enemy.definition.attack_range + STRIKE_LEEWAY
+        if not enemy.is_alive or enemy.distance_to(player) > reach:
             return None
         hit = self._strike(enemy, player)
         if hit:

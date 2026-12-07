@@ -135,3 +135,9 @@ def test_entity_outside_map(data_copy: Path) -> None:
     )
     with pytest.raises(DataError, match="outside the map"):
         load_game_data(data_copy)
+
+
+def test_knockback_resist_out_of_range(data_copy: Path) -> None:
+    mutate(data_copy, "enemies.json", lambda d: d["wolf"].update(knockback_resist=1.5))
+    with pytest.raises(DataError, match="'knockback_resist' must be between 0 and 1"):
+        load_game_data(data_copy)

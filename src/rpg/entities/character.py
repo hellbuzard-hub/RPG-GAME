@@ -33,6 +33,11 @@ class Character(Entity):
         """Current effective stats."""
 
     @property
+    def knockback_resist(self) -> float:
+        """Fraction (0-1) of incoming knockback ignored. Characters resist none by default."""
+        return 0.0
+
+    @property
     def is_alive(self) -> bool:
         """True while the character has hit points left."""
         return self.hp > 0
@@ -77,8 +82,11 @@ class Character(Entity):
         return restored
 
     def apply_knockback(self, direction: Vec2, speed: float, duration: float) -> None:
-        """Push the character along ``direction`` for ``duration`` seconds."""
-        self.knockback = direction.normalized() * speed
+        """Push the character along ``direction`` for ``duration`` seconds.
+
+        The push is reduced by :attr:`knockback_resist`.
+        """
+        self.knockback = direction.normalized() * (speed * (1.0 - self.knockback_resist))
         self.knockback_left = duration
 
     def clamp_hp(self) -> None:

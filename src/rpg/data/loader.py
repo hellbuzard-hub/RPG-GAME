@@ -152,6 +152,13 @@ def _parse_loot(raw: Any, source: str) -> LootEntry:
     return entry
 
 
+def _fraction(r: JsonReader, key: str, default: float) -> float:
+    value = r.number(key, default, minimum=0.0)
+    if value > 1.0:
+        raise DataError(r.source, f"field '{key}' must be between 0 and 1")
+    return value
+
+
 def _parse_enemy(enemy_id: str, r: JsonReader) -> EnemyDef:
     return EnemyDef(
         id=enemy_id,
@@ -163,6 +170,7 @@ def _parse_enemy(enemy_id: str, r: JsonReader) -> EnemyDef:
         aggro_radius=r.number("aggro_radius", minimum=0.0),
         attack_range=r.number("attack_range", minimum=1.0),
         attack_cooldown=r.number("attack_cooldown", minimum=0.0),
+        knockback_resist=_fraction(r, "knockback_resist", 0.0),
         loot=tuple(
             _parse_loot(raw, f"{r.source}.loot[{i}]") for i, raw in enumerate(r.array("loot", []))
         ),

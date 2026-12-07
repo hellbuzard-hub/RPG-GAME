@@ -46,6 +46,11 @@ class Enemy(Character):
         """Enemies use their definition's stats unchanged."""
         return self.definition.stats
 
+    @property
+    def knockback_resist(self) -> float:
+        """Taken from the enemy's definition."""
+        return self.definition.knockback_resist
+
     @classmethod
     def spawn(cls, definition: EnemyDef, position: Vec2, spawn_id: int = -1) -> Enemy:
         """Create a full-health enemy at ``position``."""
