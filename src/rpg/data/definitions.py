@@ -157,12 +157,22 @@ class DialogueTree:
 
 @dataclass(frozen=True, slots=True)
 class TileDef:
-    """How a map character is drawn and whether it blocks movement."""
+    """How a map character is drawn and whether it blocks movement.
+
+    Attributes:
+        symbol: Single character used in map rows.
+        name: Human-readable name.
+        color: Base colour; the renderer derives highlights and shadows from it.
+        solid: Whether it blocks movement.
+        style: Which painter the renderer uses (e.g. ``grass``, ``water``, ``roof``).
+            Unknown styles are drawn as flat ``color``.
+    """
 
     symbol: str
     name: str
     color: Color
     solid: bool
+    style: str = "flat"
 
 
 @dataclass(frozen=True, slots=True)

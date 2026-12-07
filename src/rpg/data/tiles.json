@@ -1,10 +1,13 @@
 {
-  ".": { "name": "Grass",        "color": [74, 124, 62],  "solid": false },
-  ",": { "name": "Dirt Path",    "color": [150, 120, 80], "solid": false },
-  ":": { "name": "Forest Floor", "color": [46, 82, 44],   "solid": false },
-  "_": { "name": "Stone Floor",  "color": [110, 106, 100],"solid": false },
-  "=": { "name": "Bridge",       "color": [120, 84, 50],  "solid": false },
-  "#": { "name": "Wall",         "color": [70, 60, 56],   "solid": true },
-  "T": { "name": "Tree",         "color": [28, 60, 32],   "solid": true },
-  "~": { "name": "Water",        "color": [48, 92, 160],  "solid": true }
+  ".": { "name": "Grass", "color": [86, 142, 70], "solid": false, "style": "grass" },
+  ",": { "name": "Dirt Path", "color": [168, 132, 88], "solid": false, "style": "path" },
+  ":": { "name": "Forest Floor", "color": [58, 100, 56], "solid": false, "style": "forest" },
+  "_": { "name": "Stone Floor", "color": [118, 112, 106], "solid": false, "style": "stone_floor" },
+  "=": { "name": "Bridge", "color": [132, 92, 56], "solid": false, "style": "bridge" },
+  "#": { "name": "Ruined Wall", "color": [96, 90, 88], "solid": true, "style": "wall" },
+  "T": { "name": "Tree", "color": [44, 96, 52], "solid": true, "style": "tree" },
+  "~": { "name": "Water", "color": [52, 104, 176], "solid": true, "style": "water" },
+  "^": { "name": "Roof", "color": [150, 66, 52], "solid": true, "style": "roof" },
+  "H": { "name": "House Wall", "color": [214, 196, 160], "solid": true, "style": "house_wall" },
+  "D": { "name": "Door", "color": [110, 70, 40], "solid": true, "style": "door" }
 }

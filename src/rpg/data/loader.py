@@ -221,7 +221,13 @@ def _parse_dialogue(dialogue_id: str, r: JsonReader) -> DialogueTree:
 def _parse_tile(symbol: str, r: JsonReader) -> TileDef:
     if len(symbol) != 1:
         raise DataError(r.source, "tile symbols must be a single character")
-    return TileDef(symbol, r.string("name"), r.color("color"), r.boolean("solid", False))
+    return TileDef(
+        symbol,
+        r.string("name"),
+        r.color("color"),
+        r.boolean("solid", False),
+        r.string("style", "flat"),
+    )
 
 
 def _parse_placements(r: JsonReader, key: str) -> tuple[Placement, ...]:
