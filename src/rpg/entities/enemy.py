@@ -29,6 +29,8 @@ class Enemy(Character):
         home: Spawn point it wanders back to when it loses interest.
         state: Current AI state.
         windup_left: Seconds until a telegraphed attack lands (WINDUP state).
+        spawn_id: Index of the map placement this enemy came from (-1 if none),
+            used to remember defeated enemies across saves.
     """
 
     definition: EnemyDef
@@ -37,6 +39,7 @@ class Enemy(Character):
     windup_left: float = 0.0
     wander_target: Vec2 | None = field(default=None)
     wander_wait: float = 0.0
+    spawn_id: int = -1
 
     @property
     def stats(self) -> Stats:
@@ -44,7 +47,7 @@ class Enemy(Character):
         return self.definition.stats
 
     @classmethod
-    def spawn(cls, definition: EnemyDef, position: Vec2) -> Enemy:
+    def spawn(cls, definition: EnemyDef, position: Vec2, spawn_id: int = -1) -> Enemy:
         """Create a full-health enemy at ``position``."""
         return cls(
             position=position,
@@ -53,4 +56,5 @@ class Enemy(Character):
             hp=definition.stats.max_hp,
             definition=definition,
             home=position,
+            spawn_id=spawn_id,
         )
