@@ -1,0 +1,130 @@
+"""Headless smoke tests for the pygame front end (SDL dummy video driver)."""
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+import pytest
+
+from rpg.core.geometry import Vec2
+from rpg.data.loader import GameData
+from rpg.ui.app import App
+from rpg.ui.camera import Camera
+from rpg.ui.scenes.class_select import ClassSelectScene
+from rpg.ui.scenes.dialogue import DialogueScene
+from rpg.ui.scenes.game_over import GameOverScene
+from rpg.ui.scenes.gameplay import GameplayScene
+from rpg.ui.scenes.inventory import InventoryScene
+from rpg.ui.scenes.pause import PauseScene
+from rpg.ui.scenes.title import TitleScene
+
+FRAME = 1 / 60
+
+
+@pytest.fixture
+def app(game_data: GameData, tmp_path: Path) -> Iterator[App]:
+    application = App(game_data, tmp_path / "save.json")
+    yield application
+    pygame.quit()
+
+
+def press(app: App, key: int, frames: int = 1) -> None:
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
+    for _ in range(frames):
+        app.tick(FRAME)
+
+
+def start_new_game(app: App) -> GameplayScene:
+    press(app, pygame.K_RETURN)  # New Game (no save yet, so it's the first option)
+    assert isinstance(app.ctx.scenes.top, ClassSelectScene)
+    press(app, pygame.K_RETURN)  # first class
+    scene = app.ctx.scenes.top
+    assert isinstance(scene, GameplayScene)
+    return scene
+
+
+class TestCamera:
+    def test_clamped_to_map_edges(self) -> None:
+        cam = Camera(100, 100, 1000, 1000)
+        cam.follow(Vec2(10, 10))
+        assert cam.offset == Vec2(0, 0)
+        cam.follow(Vec2(990, 990))
+        assert cam.offset == Vec2(900, 900)
+
+    def test_small_map_is_centered(self) -> None:
+        cam = Camera(200, 200, 100, 100)
+        cam.follow(Vec2(50, 50))
+        assert cam.to_screen(Vec2(0, 0)) == (50, 50)
+
+
+def test_title_to_gameplay(app: App) -> None:
+    assert isinstance(app.ctx.scenes.top, TitleScene)
+    scene = start_new_game(app)
+    for _ in range(30):
+        app.tick(FRAME)
+    assert scene.world.elapsed > 0
+
+
+def test_attack_key_swings(app: App) -> None:
+    scene = start_new_game(app)
+    press(app, pygame.K_SPACE)
+    assert scene.world.player.attack_cooldown_left > 0
+
+
+def test_inventory_overlay_uses_item(app: App) -> None:
+    scene = start_new_game(app)
+    scene.world.player.hp -= 40
+    press(app, pygame.K_i)
+    assert isinstance(app.ctx.scenes.top, InventoryScene)
+    assert [s.__class__ for s in app.ctx.scenes.visible()] == [GameplayScene, InventoryScene]
+    press(app, pygame.K_RETURN)  # first slot is the starting potion stack
+    assert scene.world.player.hp == scene.world.player.stats.max_hp - 10
+    press(app, pygame.K_ESCAPE)
+    assert app.ctx.scenes.top is scene
+
+
+def test_pause_save_and_continue(app: App) -> None:
+    scene = start_new_game(app)
+    press(app, pygame.K_ESCAPE)
+    assert isinstance(app.ctx.scenes.top, PauseScene)
+    press(app, pygame.K_2)  # Save Game
+    assert app.ctx.save_path.is_file()
+    press(app, pygame.K_4)  # Quit to Title
+    assert isinstance(app.ctx.scenes.top, TitleScene)
+    press(app, pygame.K_RETURN)  # Continue is now the first option
+    loaded = app.ctx.scenes.top
+    assert isinstance(loaded, GameplayScene)
+    assert loaded.world.player.class_def is scene.world.player.class_def
+
+
+def test_talk_to_npc(app: App) -> None:
+    scene = start_new_game(app)
+    elder = next(n for n in scene.world.npcs if n.definition.id == "elder")
+    scene.world.player.position = elder.position + Vec2(20, 0)
+    press(app, pygame.K_e)
+    assert isinstance(app.ctx.scenes.top, DialogueScene)
+    press(app, pygame.K_2)  # "Do you have anything to help me?"
+    press(app, pygame.K_1)  # "Thank you."
+    assert app.ctx.scenes.top is scene
+    assert "elder_gift" in scene.world.flags
+    assert any("Received" in m for m in scene.messages.texts)
+
+
+def test_death_shows_game_over(app: App) -> None:
+    scene = start_new_game(app)
+    scene.world.player.hp = 0
+    for _ in range(90):
+        app.tick(FRAME)
+    assert isinstance(app.ctx.scenes.top, GameOverScene)
+    press(app, pygame.K_RETURN)  # no save: "Return to Title"
+    assert isinstance(app.ctx.scenes.top, TitleScene)
+
+
+def test_quit_event_stops_app(app: App) -> None:
+    pygame.event.post(pygame.event.Event(pygame.QUIT))
+    app.tick(FRAME)
+    assert not app.ctx.running
