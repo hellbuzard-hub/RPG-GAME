@@ -9,16 +9,14 @@ content mistakes are caught at startup rather than mid-game.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from rpg.core.errors import DataError
 from rpg.data.definitions import (
     ClassDef,
-    Color,
     DialogueChoice,
     DialogueNode,
     DialogueTree,
@@ -33,91 +31,8 @@ from rpg.data.definitions import (
     Placement,
     TileDef,
 )
+from rpg.data.reader import JsonReader
 from rpg.entities.stats import Stats, XpCurve
-
-T = TypeVar("T")
-
-
-class _Reader:
-    """Typed accessor over a JSON object that reports errors with their location."""
-
-    def __init__(self, data: Any, source: str) -> None:
-        if not isinstance(data, dict):
-            raise DataError(source, f"expected an object, got {type(data).__name__}")
-        self._data: dict[str, Any] = data
-        self.source = source
-
-    def _get(self, key: str, kind: type[T] | tuple[type, ...], default: Any = ...) -> Any:
-        if key not in self._data:
-            if default is ...:
-                raise DataError(self.source, f"missing required field '{key}'")
-            return default
-        value = self._data[key]
-        # bool is a subclass of int; reject it where a number is expected.
-        if isinstance(value, bool) and bool not in (kind if isinstance(kind, tuple) else (kind,)):
-            raise DataError(self.source, f"field '{key}' must not be a boolean")
-        if not isinstance(value, kind):
-            raise DataError(self.source, f"field '{key}' has the wrong type")
-        return value
-
-    def string(self, key: str, default: str | None = None) -> str:
-        """Read a string field."""
-        return str(self._get(key, str, ... if default is None else default))
-
-    def opt_str(self, key: str) -> str | None:
-        """Read an optional string field."""
-        value = self._get(key, str, None)
-        return None if value is None else str(value)
-
-    def integer(self, key: str, default: int | None = None, minimum: int | None = None) -> int:
-        """Read an integer field, optionally enforcing a minimum."""
-        value = int(self._get(key, int, ... if default is None else default))
-        if minimum is not None and value < minimum:
-            raise DataError(self.source, f"field '{key}' must be >= {minimum}")
-        return value
-
-    def number(self, key: str, default: float | None = None, minimum: float | None = None) -> float:
-        """Read a numeric field as a float, optionally enforcing a minimum."""
-        value = float(self._get(key, (int, float), ... if default is None else default))
-        if minimum is not None and value < minimum:
-            raise DataError(self.source, f"field '{key}' must be >= {minimum}")
-        return value
-
-    def boolean(self, key: str, default: bool | None = None) -> bool:
-        """Read a boolean field."""
-        return bool(self._get(key, bool, ... if default is None else default))
-
-    def array(self, key: str, default: list[Any] | None = None) -> list[Any]:
-        """Read a list field."""
-        return list(self._get(key, list, ... if default is None else default))
-
-    def obj(self, key: str, default: dict[str, Any] | None = None) -> _Reader:
-        """Read a nested object field."""
-        value = self._get(key, dict, ... if default is None else default)
-        return _Reader(value, f"{self.source}.{key}")
-
-    def items(self) -> Iterator[tuple[str, _Reader]]:
-        """Iterate over (key, nested object) pairs."""
-        for key, value in self._data.items():
-            yield key, _Reader(value, f"{self.source}.{key}")
-
-    def has(self, key: str) -> bool:
-        """Return True if the object contains ``key``."""
-        return key in self._data
-
-    def color(self, key: str) -> Color:
-        """Read an ``[r, g, b]`` colour with components in 0-255."""
-        raw = self.array(key)
-        if len(raw) != 3 or not all(isinstance(c, int) and 0 <= c <= 255 for c in raw):
-            raise DataError(self.source, f"field '{key}' must be [r, g, b] with values 0-255")
-        return (raw[0], raw[1], raw[2])
-
-    def coord(self, key: str) -> tuple[int, int]:
-        """Read a ``[col, row]`` tile coordinate."""
-        raw = self.array(key)
-        if len(raw) != 2 or not all(isinstance(c, int) and not isinstance(c, bool) for c in raw):
-            raise DataError(self.source, f"field '{key}' must be [col, row] integers")
-        return (raw[0], raw[1])
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +52,7 @@ class GameData:
 # --- individual parsers ------------------------------------------------------
 
 
-def _parse_stats(r: _Reader, *, allow_negative: bool = False) -> Stats:
+def _parse_stats(r: JsonReader, *, allow_negative: bool = False) -> Stats:
     """Parse a stat block. Base stats must be non-negative; bonuses may be negative."""
     lo_int = None if allow_negative else 0
     lo_float = None if allow_negative else 0.0
@@ -151,11 +66,11 @@ def _parse_stats(r: _Reader, *, allow_negative: bool = False) -> Stats:
 
 
 def _parse_stack(raw: Any, source: str) -> ItemStack:
-    r = _Reader(raw, source)
+    r = JsonReader(raw, source)
     return ItemStack(r.string("item"), r.integer("quantity", 1, minimum=1))
 
 
-def _parse_config(r: _Reader) -> GameConfig:
+def _parse_config(r: JsonReader) -> GameConfig:
     curve = r.obj("xp_curve")
     try:
         xp_curve = XpCurve(
@@ -188,7 +103,7 @@ def _parse_config(r: _Reader) -> GameConfig:
     )
 
 
-def _parse_item(item_id: str, r: _Reader) -> ItemDef:
+def _parse_item(item_id: str, r: JsonReader) -> ItemDef:
     kind_raw = r.string("kind")
     try:
         kind = ItemKind(kind_raw)
@@ -206,7 +121,7 @@ def _parse_item(item_id: str, r: _Reader) -> ItemDef:
     )
 
 
-def _parse_class(class_id: str, r: _Reader) -> ClassDef:
+def _parse_class(class_id: str, r: JsonReader) -> ClassDef:
     return ClassDef(
         id=class_id,
         name=r.string("name"),
@@ -223,7 +138,7 @@ def _parse_class(class_id: str, r: _Reader) -> ClassDef:
 
 
 def _parse_loot(raw: Any, source: str) -> LootEntry:
-    r = _Reader(raw, source)
+    r = JsonReader(raw, source)
     entry = LootEntry(
         item_id=r.string("item"),
         chance=r.number("chance", minimum=0.0),
@@ -237,7 +152,7 @@ def _parse_loot(raw: Any, source: str) -> LootEntry:
     return entry
 
 
-def _parse_enemy(enemy_id: str, r: _Reader) -> EnemyDef:
+def _parse_enemy(enemy_id: str, r: JsonReader) -> EnemyDef:
     return EnemyDef(
         id=enemy_id,
         name=r.string("name"),
@@ -254,12 +169,12 @@ def _parse_enemy(enemy_id: str, r: _Reader) -> EnemyDef:
     )
 
 
-def _parse_npc(npc_id: str, r: _Reader) -> NpcDef:
+def _parse_npc(npc_id: str, r: JsonReader) -> NpcDef:
     return NpcDef(npc_id, r.string("name"), r.string("dialogue"), r.color("color"))
 
 
 def _parse_choice(raw: Any, source: str) -> DialogueChoice:
-    r = _Reader(raw, source)
+    r = JsonReader(raw, source)
     give = _parse_stack(raw["give_item"], f"{source}.give_item") if r.has("give_item") else None
     return DialogueChoice(
         text=r.string("text"),
@@ -270,7 +185,7 @@ def _parse_choice(raw: Any, source: str) -> DialogueChoice:
     )
 
 
-def _parse_dialogue(dialogue_id: str, r: _Reader) -> DialogueTree:
+def _parse_dialogue(dialogue_id: str, r: JsonReader) -> DialogueTree:
     nodes: dict[str, DialogueNode] = {}
     for node_id, node_r in r.obj("nodes").items():
         nodes[node_id] = DialogueNode(
@@ -295,22 +210,22 @@ def _parse_dialogue(dialogue_id: str, r: _Reader) -> DialogueTree:
     return tree
 
 
-def _parse_tile(symbol: str, r: _Reader) -> TileDef:
+def _parse_tile(symbol: str, r: JsonReader) -> TileDef:
     if len(symbol) != 1:
         raise DataError(r.source, "tile symbols must be a single character")
     return TileDef(symbol, r.string("name"), r.color("color"), r.boolean("solid", False))
 
 
-def _parse_placements(r: _Reader, key: str) -> tuple[Placement, ...]:
+def _parse_placements(r: JsonReader, key: str) -> tuple[Placement, ...]:
     placements = []
     for i, raw in enumerate(r.array(key, [])):
-        p = _Reader(raw, f"{r.source}.{key}[{i}]")
+        p = JsonReader(raw, f"{r.source}.{key}[{i}]")
         col, row = p.coord("at")
         placements.append(Placement(p.string("id"), col, row))
     return tuple(placements)
 
 
-def _parse_map(map_id: str, r: _Reader, tiles: dict[str, TileDef]) -> MapDef:
+def _parse_map(map_id: str, r: JsonReader, tiles: dict[str, TileDef]) -> MapDef:
     rows = tuple(str(row) for row in r.array("tiles"))
     if not rows or any(len(row) != len(rows[0]) for row in rows):
         raise DataError(r.source, "map rows must be non-empty and all the same length")
@@ -372,7 +287,7 @@ def _check_refs(data: GameData) -> None:
 # --- public API --------------------------------------------------------------
 
 
-def _read_json(directory: Path | None, name: str) -> _Reader:
+def _read_json(directory: Path | None, name: str) -> JsonReader:
     try:
         if directory is None:
             text = resources.files("rpg.data").joinpath(name).read_text(encoding="utf-8")
@@ -381,7 +296,7 @@ def _read_json(directory: Path | None, name: str) -> _Reader:
     except FileNotFoundError as exc:
         raise DataError(name, "file not found") from exc
     try:
-        return _Reader(json.loads(text), name)
+        return JsonReader(json.loads(text), name)
     except json.JSONDecodeError as exc:
         raise DataError(name, f"invalid JSON (line {exc.lineno}): {exc.msg}") from exc
 
