@@ -51,11 +51,17 @@ ignore = ["D105", "D107"]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]
+"tests/**" = ["D"]  # tests are documented by their names
 
 # --- mypy -----------------------------------------------------------------
 [tool.mypy]
 python_version = "3.12"
 strict = true
 mypy_path = "src"
-packages = ["rpg"]
+files = ["src/rpg", "tests"]
+
+[[tool.mypy.overrides]]
+# Tests assert on state that changes through method calls, which mypy's
+# narrowing can't see; that check produces only false positives there.
+module = ["tests.*"]
+disable_error_code = ["comparison-overlap"]

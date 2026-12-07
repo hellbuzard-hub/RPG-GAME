@@ -5,7 +5,8 @@ from rpg.entities.stats import Progression, Stats, XpCurve
 
 def test_stats_add() -> None:
     total = Stats(10, 2, 1, 100.0, 0.05) + Stats(5, 3, 0, 10.0, 0.05)
-    assert total == Stats(15, 5, 1, 110.0, pytest.approx(0.10))
+    assert (total.max_hp, total.attack, total.defense, total.speed) == (15, 5, 1, 110.0)
+    assert total.crit_chance == pytest.approx(0.10)
 
 
 def test_stats_scaled() -> None:
