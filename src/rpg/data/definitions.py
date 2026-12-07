@@ -1,0 +1,216 @@
+"""Typed, immutable definitions of game content.
+
+Definitions are *templates* loaded from JSON (e.g. "what a goblin is"). Runtime
+entities (e.g. "this goblin at (120, 80) with 4 HP left") are built from them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from rpg.entities.stats import Stats, XpCurve
+
+
+class ItemKind(StrEnum):
+    """Broad item categories, which decide what using an item does."""
+
+    CONSUMABLE = "consumable"
+    WEAPON = "weapon"
+    ARMOR = "armor"
+    MATERIAL = "material"
+
+
+class EquipSlot(StrEnum):
+    """Equipment slots a character can fill."""
+
+    WEAPON = "weapon"
+    ARMOR = "armor"
+
+
+Color = tuple[int, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class ItemDef:
+    """Template for an item."""
+
+    id: str
+    name: str
+    kind: ItemKind
+    description: str
+    max_stack: int = 1
+    value: int = 0
+    heal: int = 0
+    bonus: Stats = field(default_factory=Stats)
+
+    @property
+    def slot(self) -> EquipSlot | None:
+        """The equipment slot this item occupies, or None if it cannot be equipped."""
+        if self.kind is ItemKind.WEAPON:
+            return EquipSlot.WEAPON
+        if self.kind is ItemKind.ARMOR:
+            return EquipSlot.ARMOR
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class ItemStack:
+    """A quantity of a single item type, used in data definitions."""
+
+    item_id: str
+    quantity: int
+
+
+@dataclass(frozen=True, slots=True)
+class ClassDef:
+    """Template for a playable character class."""
+
+    id: str
+    name: str
+    description: str
+    base_stats: Stats
+    growth: Stats
+    color: Color
+    starting_items: tuple[ItemStack, ...] = ()
+    starting_equipment: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LootEntry:
+    """One possible drop: ``chance`` (0-1) to drop between ``min_qty`` and ``max_qty``."""
+
+    item_id: str
+    chance: float
+    min_qty: int = 1
+    max_qty: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class EnemyDef:
+    """Template for an enemy type, including its AI tuning."""
+
+    id: str
+    name: str
+    stats: Stats
+    xp_reward: int
+    size: int
+    color: Color
+    aggro_radius: float
+    attack_range: float
+    attack_cooldown: float
+    loot: tuple[LootEntry, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NpcDef:
+    """Template for a friendly, talkable character."""
+
+    id: str
+    name: str
+    dialogue_id: str
+    color: Color
+
+
+@dataclass(frozen=True, slots=True)
+class DialogueChoice:
+    """A player response in a dialogue.
+
+    Attributes:
+        text: What the player says.
+        next_node: Node to go to, or None to end the conversation.
+        give_item: Optional item awarded when chosen.
+        set_flag: Optional story flag set when chosen.
+        hide_if_flag: Hide this choice once the named flag is set (for one-off rewards).
+    """
+
+    text: str
+    next_node: str | None = None
+    give_item: ItemStack | None = None
+    set_flag: str | None = None
+    hide_if_flag: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DialogueNode:
+    """A single line of dialogue and the choices that follow it."""
+
+    id: str
+    speaker: str
+    text: str
+    choices: tuple[DialogueChoice, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DialogueTree:
+    """A conversation: a set of nodes and the one it starts at."""
+
+    id: str
+    start: str
+    nodes: dict[str, DialogueNode]
+
+
+@dataclass(frozen=True, slots=True)
+class TileDef:
+    """How a map character is drawn and whether it blocks movement."""
+
+    symbol: str
+    name: str
+    color: Color
+    solid: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    """A definition id placed at a tile coordinate on a map."""
+
+    def_id: str
+    col: int
+    row: int
+
+
+@dataclass(frozen=True, slots=True)
+class MapDef:
+    """A tile map plus where things start on it."""
+
+    id: str
+    name: str
+    rows: tuple[str, ...]
+    player_start: tuple[int, int]
+    enemies: tuple[Placement, ...] = ()
+    npcs: tuple[Placement, ...] = ()
+
+    @property
+    def width(self) -> int:
+        """Width in tiles."""
+        return len(self.rows[0])
+
+    @property
+    def height(self) -> int:
+        """Height in tiles."""
+        return len(self.rows)
+
+
+@dataclass(frozen=True, slots=True)
+class GameConfig:
+    """Global tuning knobs and engine settings."""
+
+    title: str
+    window_width: int
+    window_height: int
+    fps: int
+    tile_size: int
+    starting_map: str
+    inventory_slots: int
+    crit_multiplier: float
+    damage_variance: float
+    minimum_damage: int
+    invulnerability_time: float
+    knockback_speed: float
+    knockback_time: float
+    player_attack_range: float
+    player_attack_cooldown: float
+    player_size: int
+    pickup_radius: float
+    interact_radius: float
+    xp_curve: XpCurve

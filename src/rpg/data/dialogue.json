@@ -1,0 +1,51 @@
+{
+  "elder_intro": {
+    "start": "greet",
+    "nodes": {
+      "greet": {
+        "speaker": "Elder Maren",
+        "text": "Ah, a new face in Emberfall. The vale has grown dangerous since the old ruins woke.",
+        "choices": [
+          { "text": "What happened at the ruins?", "next": "ruins" },
+          { "text": "Do you have anything to help me?", "next": "gift", "hide_if_flag": "elder_gift" },
+          { "text": "Farewell." }
+        ]
+      },
+      "ruins": {
+        "speaker": "Elder Maren",
+        "text": "Skeletons walk the stones to the south-east. Clear them, and the vale may know peace.",
+        "choices": [ { "text": "I'll see what I can do.", "set_flag": "quest_ruins" } ]
+      },
+      "gift": {
+        "speaker": "Elder Maren",
+        "text": "Take these. Use them wisely.",
+        "choices": [
+          { "text": "Thank you.", "give_item": { "item": "health_potion", "quantity": 2 }, "set_flag": "elder_gift" }
+        ]
+      }
+    }
+  },
+  "guard_warning": {
+    "start": "warn",
+    "nodes": {
+      "warn": {
+        "speaker": "Guard Tomas",
+        "text": "Wolves in the eastern woods, goblins on the road. Keep your blade drawn.",
+        "choices": [ { "text": "Understood." } ]
+      }
+    }
+  },
+  "herbalist": {
+    "start": "hello",
+    "nodes": {
+      "hello": {
+        "speaker": "Ilsa",
+        "text": "Bring me slime gel and I'll keep brewing. For now, a sample for a brave traveller.",
+        "choices": [
+          { "text": "I'll take it.", "give_item": { "item": "greater_potion", "quantity": 1 }, "set_flag": "herb_gift", "hide_if_flag": "herb_gift" },
+          { "text": "Maybe later." }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "slime": {
+    "name": "Slime",
+    "stats": { "max_hp": 24, "attack": 6, "defense": 0, "speed": 55 },
+    "xp_reward": 8, "size": 20, "color": [90, 200, 120],
+    "aggro_radius": 140, "attack_range": 24, "attack_cooldown": 1.2,
+    "loot": [
+      { "item": "slime_gel", "chance": 0.7, "min": 1, "max": 2 },
+      { "item": "health_potion", "chance": 0.1 }
+    ]
+  },
+  "goblin": {
+    "name": "Goblin",
+    "stats": { "max_hp": 38, "attack": 10, "defense": 2, "speed": 105, "crit_chance": 0.05 },
+    "xp_reward": 18, "size": 20, "color": [170, 140, 60],
+    "aggro_radius": 200, "attack_range": 28, "attack_cooldown": 0.9,
+    "loot": [
+      { "item": "health_potion", "chance": 0.25 },
+      { "item": "iron_sword", "chance": 0.05 }
+    ]
+  },
+  "wolf": {
+    "name": "Grey Wolf",
+    "stats": { "max_hp": 46, "attack": 13, "defense": 2, "speed": 135, "crit_chance": 0.1 },
+    "xp_reward": 26, "size": 24, "color": [130, 130, 140],
+    "aggro_radius": 240, "attack_range": 30, "attack_cooldown": 1.0,
+    "loot": [ { "item": "wolf_pelt", "chance": 0.8, "min": 1, "max": 2 } ]
+  },
+  "skeleton": {
+    "name": "Skeleton Warden",
+    "stats": { "max_hp": 80, "attack": 17, "defense": 6, "speed": 90, "crit_chance": 0.05 },
+    "xp_reward": 55, "size": 26, "color": [225, 220, 200],
+    "aggro_radius": 220, "attack_range": 34, "attack_cooldown": 1.3,
+    "loot": [
+      { "item": "bone_shard", "chance": 0.9, "min": 1, "max": 3 },
+      { "item": "greater_potion", "chance": 0.3 },
+      { "item": "chainmail", "chance": 0.1 }
+    ]
+  }
+}

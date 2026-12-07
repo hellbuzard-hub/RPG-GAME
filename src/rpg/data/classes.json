@@ -1,0 +1,20 @@
+{
+  "knight": {
+    "name": "Knight",
+    "description": "Sturdy and hard-hitting. Shrugs off blows that would fell others.",
+    "color": [200, 200, 220],
+    "base_stats": { "max_hp": 120, "attack": 10, "defense": 4, "speed": 150, "crit_chance": 0.05 },
+    "growth":     { "max_hp": 14,  "attack": 2,  "defense": 1 },
+    "starting_items": [ { "item": "health_potion", "quantity": 3 } ],
+    "starting_equipment": [ "rusty_sword", "leather_armor" ]
+  },
+  "rogue": {
+    "name": "Rogue",
+    "description": "Fast and deadly, but fragile. Lives and dies by critical hits.",
+    "color": [140, 200, 140],
+    "base_stats": { "max_hp": 85, "attack": 8, "defense": 2, "speed": 190, "crit_chance": 0.15 },
+    "growth":     { "max_hp": 9,  "attack": 2, "defense": 0, "crit_chance": 0.01 },
+    "starting_items": [ { "item": "health_potion", "quantity": 4 } ],
+    "starting_equipment": [ "twin_daggers" ]
+  }
+}

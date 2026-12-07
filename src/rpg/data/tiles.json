@@ -1,0 +1,10 @@
+{
+  ".": { "name": "Grass",        "color": [74, 124, 62],  "solid": false },
+  ",": { "name": "Dirt Path",    "color": [150, 120, 80], "solid": false },
+  ":": { "name": "Forest Floor", "color": [46, 82, 44],   "solid": false },
+  "_": { "name": "Stone Floor",  "color": [110, 106, 100],"solid": false },
+  "=": { "name": "Bridge",       "color": [120, 84, 50],  "solid": false },
+  "#": { "name": "Wall",         "color": [70, 60, 56],   "solid": true },
+  "T": { "name": "Tree",         "color": [28, 60, 32],   "solid": true },
+  "~": { "name": "Water",        "color": [48, 92, 160],  "solid": true }
+}

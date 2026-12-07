@@ -1,0 +1,42 @@
+{
+  "health_potion": {
+    "name": "Health Potion", "kind": "consumable", "max_stack": 10, "value": 15, "heal": 30,
+    "description": "A bitter red draught. Restores 30 HP."
+  },
+  "greater_potion": {
+    "name": "Greater Potion", "kind": "consumable", "max_stack": 5, "value": 40, "heal": 80,
+    "description": "Brewed by the vale's herbalists. Restores 80 HP."
+  },
+  "rusty_sword": {
+    "name": "Rusty Sword", "kind": "weapon", "value": 5, "bonus": { "attack": 2 },
+    "description": "Better than bare fists. Barely."
+  },
+  "iron_sword": {
+    "name": "Iron Sword", "kind": "weapon", "value": 60, "bonus": { "attack": 6, "crit_chance": 0.05 },
+    "description": "Well-balanced steel from the Emberfall forge."
+  },
+  "twin_daggers": {
+    "name": "Twin Daggers", "kind": "weapon", "value": 45, "bonus": { "attack": 3, "crit_chance": 0.15, "speed": 15 },
+    "description": "Light blades that favour the quick."
+  },
+  "leather_armor": {
+    "name": "Leather Armor", "kind": "armor", "value": 20, "bonus": { "defense": 2 },
+    "description": "Supple hide stitched over padding."
+  },
+  "chainmail": {
+    "name": "Chainmail", "kind": "armor", "value": 80, "bonus": { "defense": 5, "max_hp": 15, "speed": -10 },
+    "description": "Heavy, loud and reassuring."
+  },
+  "slime_gel": {
+    "name": "Slime Gel", "kind": "material", "max_stack": 99, "value": 2,
+    "description": "Wobbly. Alchemists pay a little for it."
+  },
+  "wolf_pelt": {
+    "name": "Wolf Pelt", "kind": "material", "max_stack": 99, "value": 8,
+    "description": "Thick grey fur."
+  },
+  "bone_shard": {
+    "name": "Bone Shard", "kind": "material", "max_stack": 99, "value": 5,
+    "description": "Still faintly cold to the touch."
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "title": "Emberfall",
+  "window_width": 960,
+  "window_height": 640,
+  "fps": 60,
+  "tile_size": 32,
+  "starting_map": "emberfall_vale",
+  "inventory_slots": 16,
+  "crit_multiplier": 1.75,
+  "damage_variance": 0.15,
+  "minimum_damage": 1,
+  "invulnerability_time": 0.6,
+  "knockback_speed": 320,
+  "knockback_time": 0.12,
+  "player_attack_range": 40,
+  "player_attack_cooldown": 0.4,
+  "player_size": 22,
+  "pickup_radius": 24,
+  "interact_radius": 48,
+  "xp_curve": { "base": 50, "exponent": 1.5, "max_level": 20 }
+}
