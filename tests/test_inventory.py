@@ -1,7 +1,7 @@
 import pytest
 
 from rpg.core.errors import InventoryError
-from rpg.data.definitions import EquipSlot
+from rpg.data.definitions import EquipSlot, ItemStack
 from rpg.data.loader import GameData
 from rpg.entities.stats import Stats
 from rpg.systems.inventory import Equipment, Inventory
@@ -67,6 +67,37 @@ class TestInventoryRemove:
     def test_slot_at_bounds(self, inventory: Inventory) -> None:
         with pytest.raises(InventoryError, match="No item in slot 0"):
             inventory.slot_at(0)
+
+
+class TestInventoryExchange:
+    def test_swaps_items(self, inventory: Inventory) -> None:
+        inventory.add("slime_gel", 5)
+        inventory.exchange([ItemStack("slime_gel", 3)], [ItemStack("greater_potion", 2)])
+        assert inventory.count("slime_gel") == 2
+        assert inventory.count("greater_potion") == 2
+
+    def test_freed_space_is_reused(self, inventory: Inventory) -> None:
+        inventory.add("iron_sword", inventory.capacity - 1)
+        inventory.add("slime_gel", 3)
+        inventory.exchange([ItemStack("slime_gel", 3)], [ItemStack("chainmail", 1)])
+        assert inventory.count("chainmail") == 1
+        assert inventory.count("slime_gel") == 0
+
+    def test_failure_changes_nothing(self, inventory: Inventory) -> None:
+        inventory.add("iron_sword", inventory.capacity - 1)
+        inventory.add("slime_gel", 3)
+        before = [(s.item.id, s.quantity) for s in inventory.slots]
+        with pytest.raises(InventoryError, match="Not enough room"):
+            inventory.exchange(
+                [ItemStack("slime_gel", 2)], [ItemStack("chainmail", 1)]
+            )  # gel stack survives, so no slot frees up
+        assert [(s.item.id, s.quantity) for s in inventory.slots] == before
+
+    def test_missing_items_change_nothing(self, inventory: Inventory) -> None:
+        inventory.add("slime_gel", 1)
+        with pytest.raises(InventoryError, match="only 1 held"):
+            inventory.exchange([ItemStack("slime_gel", 2)], [])
+        assert inventory.count("slime_gel") == 1
 
 
 class TestEquipment:

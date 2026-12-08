@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from rpg.core.errors import InventoryError
-from rpg.data.definitions import EquipSlot, ItemDef
+from rpg.data.definitions import EquipSlot, ItemDef, ItemStack
 from rpg.entities.stats import Stats
 
 
@@ -103,6 +103,26 @@ class Inventory:
                 slot.quantity -= taken
                 remaining -= taken
         self._slots = [s for s in self._slots if s.quantity > 0]
+
+    def exchange(self, take: Sequence[ItemStack], give: Sequence[ItemStack]) -> None:
+        """Remove ``take`` and add ``give`` as one all-or-nothing operation.
+
+        Space freed by ``take`` can be used by ``give``.
+
+        Raises:
+            InventoryError: If something in ``take`` isn't held or ``give``
+                doesn't fit. The inventory is left unchanged.
+        """
+        saved = [InventorySlot(s.item, s.quantity) for s in self._slots]
+        try:
+            for stack in take:
+                self.remove(stack.item_id, stack.quantity)
+            for stack in give:
+                if self.add(stack.item_id, stack.quantity):
+                    raise InventoryError("Not enough room in the inventory")
+        except InventoryError:
+            self._slots = saved
+            raise
 
     def slot_at(self, index: int) -> InventorySlot:
         """Return the slot at ``index``.
