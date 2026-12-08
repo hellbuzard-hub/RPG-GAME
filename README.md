@@ -5,10 +5,25 @@ A real-time, top-down fantasy action RPG written in Python with
 
 Pick a Knight or a Rogue, explore Emberfall Vale, talk to the villagers, and
 fight slimes, goblins, wolves and the Skeleton Wardens haunting the old ruins.
-Everything is drawn with simple shapes, so the game needs no art assets.
+All the pixel art is generated in code at startup, so the repository contains
+no image files.
 
 ## Features
 
+- **Pixel-art graphics with no asset files**: animated 16×16 sprites built
+  from text grids and recoloured by palette. Tiles are painted procedurally and
+  blend into their neighbours (grassy path edges, shoreline foam, roof ridges,
+  mossy ruin walls), and the water is animated. Trees are depth-sorted, so
+  characters can walk behind them.
+- **Combat effects**: slash arcs, white hit flashes, particle sprays, screen
+  shake, damage numbers, death animations, and a red pulse with a "!" before an
+  enemy attacks.
+- **Atmosphere**: fireflies in the forest, footstep dust, soft shadows, a
+  vignette, a smooth-following camera, and an animated dusk title screen with
+  parallax mountains and drifting embers.
+- **Polished UI**: framed panels, a HUD with a portrait, a minimap and a
+  quick-use potion slot, an inventory grid with icons, dialogue with speaker
+  portraits and text that types itself out, and class-select cards with stat bars.
 - **Real-time melee combat**: directional swings, crits, knockback, short
   invulnerability after a hit, and enemies that *telegraph* their attacks
   (a red outline) so you can step out of reach.
@@ -108,7 +123,15 @@ equips the selected item, `Z` unequips your weapon and `X` your armor.
 │       ├── app.py            #   window and main loop
 │       ├── scene.py          #   Scene base class and SceneManager stack
 │       ├── navigation.py     #   switching between screens
-│       ├── renderer.py       #   draws the world with shapes
+│       ├── art/              #   generated pixel art
+│       │   ├── pixelart.py   #     text grid -> Surface, colour helpers, glows
+│       │   ├── characters.py #     humanoid template + palettes, beasts
+│       │   ├── items.py      #     item icons
+│       │   ├── sprites.py    #     SpriteBank: builds and caches frames
+│       │   └── tiles.py      #     neighbour-aware tile painters, trees, water
+│       ├── renderer.py       #   low-res canvas, depth sorting, effects
+│       ├── effects.py        #   particles, screen shake, slashes, death animations
+│       ├── backdrop.py       #   animated title/menu background
 │       ├── hud.py, camera.py, input.py, theme.py, widgets.py, session.py, context.py
 │       └── scenes/           #   title, class_select, gameplay, inventory, dialogue, pause, game_over
 └── tests/                    # pytest, including headless UI and architecture tests
@@ -161,6 +184,28 @@ check the outcome.
   `SaveError`, which the UI reports instead of crashing. Failed inventory
   operations leave state unchanged.
 
+### Rendering pipeline
+
+1. **Bake once per map.** `TilePainter` paints every tile at its native 16 px
+   into one static ground layer (tree shadows included) and four animated
+   water layers. A tile's `style` in `tiles.json` picks its painter.
+2. **Each frame, draw on a low-res canvas** (480×320, one pixel per art pixel):
+   ground, water, pickups, then everything that stands on the ground, sorted
+   by how far down the screen its base is (trees, NPCs, enemies, the player,
+   death animations), then slashes and particles.
+3. **Scale up 2×** with nearest-neighbour filtering, so sprites, tiles and
+   particles all sit on the same crisp pixel grid.
+4. **Draw text and overlays at full resolution** (vignette, damage numbers,
+   name labels, HUD) so they stay readable.
+
+Visual reactions are driven by the same `EventBus` events as gameplay
+(`hit`, `enemy_killed`, `level_up`, ...), so the simulation knows nothing about
+graphics. A median frame takes about 2 ms.
+
+To add art for a new enemy or NPC, add an entry with the same id to
+`ui/art/characters.py`. Usually that's just a palette on the humanoid template.
+`tests/test_art.py` fails if any content id has no art.
+
 ### Damage formula
 
 ```
@@ -191,7 +236,7 @@ All content is JSON in `src/rpg/data/`. After editing, run
 ## Development
 
 ```bash
-pytest                    # 140 tests: logic, data validation, save/load, headless UI
+pytest                    # 162 tests: logic, data, save/load, art coverage, headless UI
 ruff check . && ruff format --check .
 mypy                      # strict, covering src and tests
 ```
@@ -213,4 +258,5 @@ Conventions:
 - Multiple maps connected by exits
 - A shop for spending gold (selling slime gel, pelts and bone shards)
 - Quest tracking built on story flags
-- Sprite art and sound behind the existing renderer interface
+- Sound effects and music
+- Day/night cycle using the existing vignette and glow helpers
