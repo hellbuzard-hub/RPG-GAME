@@ -1,17 +1,21 @@
-"""Heads-up display: health, XP, quick items, messages and prompts."""
+"""Heads-up display: portrait, health/XP, minimap, quick item, prompts and messages."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import pygame
 
 from rpg.data.definitions import ItemKind
 from rpg.ui import theme
+from rpg.ui.art.pixelart import shade
+from rpg.ui.art.sprites import Facing, SpriteBank
 from rpg.world.world import World
 
 MESSAGE_LIFETIME = 4.0
 MAX_MESSAGES = 5
+MINIMAP_TILE = 3
 
 
 @dataclass(slots=True)
@@ -45,59 +49,169 @@ class MessageLog:
 
     def draw(self, surface: pygame.Surface, font: pygame.font.Font) -> None:
         """Draw messages stacked above the bottom-left corner."""
-        bottom = surface.get_height() - 16
+        bottom = surface.get_height() - 30
         for i, message in enumerate(reversed(self._messages)):
             fade = 1.0 - max(0.0, message.age - (MESSAGE_LIFETIME - 1.0))
-            r, g, b = (round(c * fade) for c in message.color)
-            color = (r, g, b)
-            theme.draw_text(surface, message.text, font, color, (16, bottom - i * 22), "topleft")
+            theme.draw_text(
+                surface,
+                message.text,
+                font,
+                message.color,
+                (18, bottom - i * 24),
+                "topleft",
+                shadow=True,
+                alpha=round(255 * fade),
+            )
 
 
-def draw_hud(
-    surface: pygame.Surface,
-    fonts: theme.Fonts,
-    world: World,
-    log: MessageLog,
-    *,
-    show_prompts: bool = True,
-) -> None:
-    """Draw the gameplay HUD on top of the world.
+class Hud:
+    """Draws the gameplay HUD. Static parts (minimap terrain, portrait) are built once."""
 
-    ``show_prompts`` hides contextual prompts (e.g. "Talk to") while a menu is open.
-    """
-    player = world.player
-    stats = player.stats
-    panel = pygame.Rect(10, 10, 250, 74)
-    theme.draw_panel(surface, panel)
-    theme.draw_text(
-        surface, f"{player.name}  Lv {player.level}", fonts.normal, theme.TEXT, (22, 18)
-    )
-    theme.draw_bar(surface, pygame.Rect(22, 42, 226, 14), player.hp / stats.max_hp, theme.DANGER)
-    theme.draw_text(
-        surface, f"{player.hp}/{stats.max_hp}", fonts.small, theme.TEXT, (135, 43), "midtop"
-    )
-    progression = player.progression
-    needed = progression.xp + progression.xp_to_next_level()
-    xp_fraction = 1.0 if progression.is_max_level else progression.xp / needed
-    theme.draw_bar(surface, pygame.Rect(22, 62, 226, 10), xp_fraction, theme.XP)
+    def __init__(self, fonts: theme.Fonts, sprites: SpriteBank, world: World) -> None:
+        self.fonts = fonts
+        self.sprites = sprites
+        self._time = 0.0
+        self._minimap = self._build_minimap(world)
+        key = world.player.class_def.id
+        self._portrait = pygame.transform.scale_by(sprites.character(key, Facing.DOWN), 3)
 
-    potions = sum(s.quantity for s in player.inventory.slots if s.item.kind is ItemKind.CONSUMABLE)
-    width = surface.get_width()
-    theme.draw_text(
-        surface, f"[1] Potions x{potions}", fonts.normal, theme.TEXT, (width - 16, 16), "topright"
-    )
-    theme.draw_text(
-        surface, "[I] Bag   [Esc] Menu", fonts.small, theme.TEXT_DIM, (width - 16, 42), "topright"
-    )
+    @staticmethod
+    def _build_minimap(world: World) -> pygame.Surface:
+        tm = world.tilemap
+        surface = pygame.Surface((tm.cols * MINIMAP_TILE, tm.rows * MINIMAP_TILE))
+        for row in range(tm.rows):
+            for col in range(tm.cols):
+                tile = tm.tile_at(col, row)
+                assert tile is not None
+                color = shade(tile.color, 0.7 if tile.solid else 1.0)
+                surface.fill(
+                    color, (col * MINIMAP_TILE, row * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE)
+                )
+        return surface
 
-    npc = world.nearest_npc()
-    if show_prompts and npc is not None and player.is_alive:
+    def update(self, dt: float) -> None:
+        """Advance HUD animations."""
+        self._time += dt
+
+    def draw(
+        self, surface: pygame.Surface, world: World, log: MessageLog, *, show_prompts: bool = True
+    ) -> None:
+        """Draw the HUD over the world. ``show_prompts`` is False while a menu is open."""
+        self._draw_status(surface, world)
+        self._draw_minimap(surface, world)
+        self._draw_quick_item(surface, world)
+        npc = world.nearest_npc()
+        if show_prompts and npc is not None and world.player.is_alive:
+            self._draw_prompt(surface, f"Talk to {npc.name}")
+        log.draw(surface, self.fonts.small)
+
+    def _draw_status(self, surface: pygame.Surface, world: World) -> None:
+        player = world.player
+        stats = player.stats
+        fonts = self.fonts
+        panel = pygame.Rect(10, 10, 300, 88)
+        theme.draw_panel(surface, panel)
+        portrait = pygame.Rect(panel.left + 12, panel.top + 12, 64, 64)
+        theme.draw_slot(surface, portrait)
+        surface.blit(self._portrait, self._portrait.get_rect(center=portrait.center).move(0, -2))
+        x = portrait.right + 12
+        theme.draw_text(
+            surface, player.name, fonts.normal, theme.TEXT, (x, panel.top + 14), shadow=True
+        )
         theme.draw_text(
             surface,
-            f"[E] Talk to {npc.name}",
+            f"Lv {player.level}",
             fonts.normal,
             theme.ACCENT,
-            (width / 2, surface.get_height() - 40),
-            "midtop",
+            (panel.right - 16, panel.top + 14),
+            "topright",
+            shadow=True,
         )
-    log.draw(surface, fonts.small)
+        low = player.hp / stats.max_hp < 0.3
+        pulse = 0.75 + 0.25 * math.sin(self._time * 8) if low else 1.0
+        hp_color = shade((210, 52, 58), pulse)
+        theme.draw_bar(
+            surface,
+            pygame.Rect(x, panel.top + 40, panel.right - x - 16, 16),
+            player.hp / stats.max_hp,
+            hp_color,
+            label=f"{player.hp} / {stats.max_hp}",
+            font=fonts.small,
+        )
+        progression = player.progression
+        needed = progression.xp + progression.xp_to_next_level()
+        xp = 1.0 if progression.is_max_level else progression.xp / needed
+        theme.draw_bar(
+            surface, pygame.Rect(x, panel.top + 66, panel.right - x - 16, 7), xp, (226, 182, 72)
+        )
+
+    def _draw_minimap(self, surface: pygame.Surface, world: World) -> None:
+        mm = self._minimap
+        panel = pygame.Rect(
+            surface.get_width() - mm.get_width() - 34, 10, mm.get_width() + 24, mm.get_height() + 24
+        )
+        theme.draw_panel(surface, panel)
+        origin = (panel.left + 12, panel.top + 12)
+        surface.blit(mm, origin)
+        scale = MINIMAP_TILE / world.tilemap.tile_size
+
+        def dot(x: float, y: float, color: theme.Color, size: int = 3) -> None:
+            px, py = origin[0] + round(x * scale), origin[1] + round(y * scale)
+            surface.fill(color, (px - size // 2, py - size // 2, size, size))
+
+        for npc in world.npcs:
+            dot(npc.position.x, npc.position.y, (250, 220, 90))
+        for enemy in world.enemies:
+            dot(enemy.position.x, enemy.position.y, (230, 60, 60))
+        if int(self._time * 3) % 3:
+            dot(world.player.position.x, world.player.position.y, (255, 255, 255), 4)
+        pygame.draw.rect(surface, theme.OUTLINE, (*origin, mm.get_width(), mm.get_height()), 1)
+
+    def _draw_quick_item(self, surface: pygame.Surface, world: World) -> None:
+        inventory = world.player.inventory
+        potions = [s for s in inventory.slots if s.item.kind is ItemKind.CONSUMABLE]
+        count = sum(s.quantity for s in potions)
+        right = surface.get_width() - 10
+        slot = pygame.Rect(right - 58, 10 + self._minimap.get_height() + 34, 48, 48)
+        theme.draw_slot(surface, slot)
+        item_id = potions[0].item.id if potions else "health_potion"
+        icon = pygame.transform.scale_by(self.sprites.icon(item_id), 2)
+        if not potions:
+            icon.set_alpha(70)
+        surface.blit(icon, icon.get_rect(center=slot.center))
+        theme.draw_text(
+            surface,
+            f"x{count}",
+            self.fonts.small,
+            theme.TEXT,
+            (slot.right - 2, slot.bottom - 2),
+            "bottomright",
+            outline=True,
+        )
+        theme.draw_key(surface, self.fonts.small, "1", (slot.left - 30, slot.top + 13))
+        theme.draw_hints(
+            surface,
+            self.fonts.small,
+            [("I", "Bag"), ("Esc", "Menu")],
+            (surface.get_width() - 160, surface.get_height() - 34),
+        )
+
+    def _draw_prompt(self, surface: pygame.Surface, text: str) -> None:
+        fonts = self.fonts
+        width = fonts.normal.size(text)[0] + 70
+        rect = pygame.Rect(0, 0, width, 40)
+        rect.midbottom = (
+            surface.get_width() // 2,
+            surface.get_height() - 24 + round(math.sin(self._time * 3) * 2),
+        )
+        theme.draw_panel(surface, rect)
+        cap = theme.draw_key(surface, fonts.small, "E", (rect.left + 14, rect.top + 9))
+        theme.draw_text(
+            surface,
+            text,
+            fonts.normal,
+            theme.TEXT,
+            (cap.right + 10, rect.centery),
+            "midleft",
+            shadow=True,
+        )

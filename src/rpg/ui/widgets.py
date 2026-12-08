@@ -9,6 +9,8 @@ from rpg.ui import theme
 CONFIRM_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_e)
 UP_KEYS = (pygame.K_UP, pygame.K_w)
 DOWN_KEYS = (pygame.K_DOWN, pygame.K_s)
+LEFT_KEYS = (pygame.K_LEFT, pygame.K_a)
+RIGHT_KEYS = (pygame.K_RIGHT, pygame.K_d)
 
 
 class Menu:
@@ -27,9 +29,9 @@ class Menu:
         """Process input; return the index of a confirmed option, else None."""
         if event.type != pygame.KEYDOWN:
             return None
-        if event.key in UP_KEYS:
+        if event.key in UP_KEYS or event.key in LEFT_KEYS:
             self.selected = (self.selected - 1) % len(self.options)
-        elif event.key in DOWN_KEYS:
+        elif event.key in DOWN_KEYS or event.key in RIGHT_KEYS:
             self.selected = (self.selected + 1) % len(self.options)
         elif event.key in CONFIRM_KEYS:
             return self.selected
@@ -48,15 +50,22 @@ class Menu:
         *,
         centered: bool = True,
         spacing: int = 36,
+        cursor: pygame.Surface | None = None,
     ) -> None:
-        """Draw the options starting at ``pos`` (their centre or left edge)."""
+        """Draw the options starting at ``pos`` (their centre or left edge).
+
+        ``cursor`` is drawn beside the selected option (e.g. a sword icon).
+        """
         anchor: theme.Anchor = "midtop" if centered else "topleft"
         for i, option in enumerate(self.options):
             chosen = i == self.selected
-            label = (
-                f"> {option} <"
-                if chosen and centered
-                else (f"> {option}" if chosen else f"  {option}")
-            )
-            color = theme.ACCENT if chosen else theme.TEXT
-            theme.draw_text(surface, label, font, color, (pos[0], pos[1] + i * spacing), anchor)
+            color = theme.ACCENT if chosen else theme.TEXT_DIM
+            y = pos[1] + i * spacing
+            rect = theme.draw_text(surface, option, font, color, (pos[0], y), anchor, shadow=True)
+            if chosen:
+                if cursor is not None:
+                    surface.blit(cursor, cursor.get_rect(midright=(rect.left - 10, rect.centery)))
+                else:
+                    theme.draw_text(
+                        surface, ">", font, color, (rect.left - 12, rect.centery), "midright"
+                    )

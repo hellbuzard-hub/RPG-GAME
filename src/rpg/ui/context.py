@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from rpg.data.loader import GameData
+from rpg.ui.art.sprites import SpriteBank
 from rpg.ui.scene import SceneManager
 from rpg.ui.theme import Fonts
 
@@ -20,4 +21,5 @@ class AppContext:
     save_path: Path
     rng: random.Random = field(default_factory=random.Random)
     scenes: SceneManager = field(default_factory=SceneManager)
+    sprites: SpriteBank = field(default_factory=SpriteBank)
     running: bool = True

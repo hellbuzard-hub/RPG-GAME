@@ -23,7 +23,7 @@ from rpg.entities.entity import Entity
 from rpg.entities.npc import Npc
 from rpg.entities.player import Player
 from rpg.ui import theme
-from rpg.ui.art.pixelart import Color, mix, parse, shade, tinted
+from rpg.ui.art.pixelart import Color, glow, mix, parse, shade, tinted
 from rpg.ui.art.sprites import Facing, SpriteBank
 from rpg.ui.art.tiles import ART_TILE, TilePainter
 from rpg.ui.camera import Camera
@@ -73,7 +73,13 @@ def sprite_key(entity: Entity) -> str:
 class WorldRenderer:
     """Draws one :class:`World` and owns its visual effects."""
 
-    def __init__(self, world: World, fonts: theme.Fonts, rng: random.Random | None = None) -> None:
+    def __init__(
+        self,
+        world: World,
+        fonts: theme.Fonts,
+        rng: random.Random | None = None,
+        sprites: SpriteBank | None = None,
+    ) -> None:
         cfg = world.data.config
         if cfg.tile_size % ART_TILE:
             raise ValueError(f"tile_size must be a multiple of {ART_TILE} for pixel art")
@@ -83,7 +89,7 @@ class WorldRenderer:
         self.canvas = pygame.Surface(
             (math.ceil(cfg.window_width / self.scale), math.ceil(cfg.window_height / self.scale))
         )
-        self.sprites = SpriteBank()
+        self.sprites = sprites or SpriteBank()
         painter = TilePainter(world.tilemap)
         self._ground = painter.ground()
         self._water = painter.water_frames()
@@ -107,7 +113,6 @@ class WorldRenderer:
         self._dust_timer = 0.0
         self._exclaim = parse(EXCLAIM, _EXCLAIM_PALETTE)
         self._bubble = parse(BUBBLE, _BUBBLE_PALETTE)
-        self._glow_cache: dict[tuple[Color, int, int], pygame.Surface] = {}
         self._shadow_cache: dict[int, pygame.Surface] = {}
         self._small_icons: dict[str, pygame.Surface] = {}
         self._vignette: pygame.Surface | None = None
@@ -411,22 +416,6 @@ class WorldRenderer:
         pygame.draw.arc(self.canvas, outer, rect, head, tail, 3)
         pygame.draw.arc(self.canvas, (255, 255, 255), rect.inflate(-2, -2), head + 0.15, tail, 1)
 
-    def _glow(self, color: Color, radius: int, level: int) -> pygame.Surface:
-        key = (color, radius, level)
-        if key not in self._glow_cache:
-            size = radius * 2 + 1
-            glow = pygame.Surface((size, size))
-            strength = level / 4
-            for y in range(size):
-                for x in range(size):
-                    d = math.hypot(x - radius, y - radius) / (radius + 0.5)
-                    k = max(0.0, 1 - d) ** 2 * strength
-                    glow.set_at(
-                        (x, y), (round(color[0] * k), round(color[1] * k), round(color[2] * k))
-                    )
-            self._glow_cache[key] = glow
-        return self._glow_cache[key]
-
     def _draw_particles(self, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
         bounds = self.canvas.get_rect()
         for p in self.particles.particles:
@@ -438,9 +427,9 @@ class WorldRenderer:
                 level = max(1, round(4 * p.remaining * twinkle))
                 if p.life > 2:  # fireflies fade in as well as out
                     level = max(1, round(level * min(1.0, p.age / 0.6)))
-                glow = self._glow(p.color, 2 + p.size, level)
-                r = glow.get_width() // 2
-                self.canvas.blit(glow, (x - r, y - r), special_flags=pygame.BLEND_ADD)
+                glow_image = glow(p.color, 2 + p.size, level)
+                r = glow_image.get_width() // 2
+                self.canvas.blit(glow_image, (x - r, y - r), special_flags=pygame.BLEND_ADD)
             else:
                 color = mix(shade(p.color, 0.5), p.color, p.remaining)
                 self.canvas.fill(color, (x, y, p.size, p.size))

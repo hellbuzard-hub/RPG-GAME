@@ -23,6 +23,8 @@ class GameOverScene(Scene):
         ]
         self._menu = Menu(self._options)
         self._error = ""
+        self._fade = 0.0
+        self._cursor = pygame.transform.scale_by(ctx.sprites.icon("rusty_sword"), 2)
 
     def handle_event(self, event: pygame.event.Event) -> None:
         """Run the chosen option."""
@@ -37,16 +39,48 @@ class GameOverScene(Scene):
         else:
             self.ctx.running = False
 
+    def update(self, dt: float) -> None:
+        """Fade in."""
+        self._fade = min(1.0, self._fade + dt * 1.5)
+
     def draw(self, surface: pygame.Surface) -> None:
-        """Draw the defeat message and options."""
-        theme.dim_screen(surface, 190)
+        """Draw the defeat screen."""
+        shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        shade.fill((40, 0, 6, round(200 * self._fade)))
+        surface.blit(shade, (0, 0))
         fonts = self.ctx.fonts
         w, h = surface.get_size()
+        alpha = round(255 * self._fade)
         theme.draw_text(
-            surface, "You have fallen", fonts.title, theme.DANGER, (w / 2, h * 0.3), "center"
+            surface,
+            "You have fallen",
+            fonts.title,
+            (226, 70, 60),
+            (w / 2, h * 0.3),
+            "center",
+            outline=True,
+            alpha=alpha,
         )
-        self._menu.draw(surface, fonts.large, (w // 2, int(h * 0.48)), spacing=48)
+        theme.draw_text(
+            surface,
+            "The vale grows darker...",
+            fonts.normal,
+            (220, 180, 170),
+            (w / 2, h * 0.3 + 54),
+            "center",
+            shadow=True,
+            alpha=alpha,
+        )
+        self._menu.draw(
+            surface, fonts.large, (w // 2, int(h * 0.5)), spacing=50, cursor=self._cursor
+        )
         if self._error:
             theme.draw_text(
-                surface, self._error, fonts.small, theme.DANGER, (w / 2, h - 50), "center"
+                surface,
+                self._error,
+                fonts.small,
+                theme.DANGER,
+                (w / 2, h - 50),
+                "center",
+                outline=True,
             )

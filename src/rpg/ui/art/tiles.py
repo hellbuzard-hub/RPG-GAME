@@ -161,9 +161,16 @@ def paint_water_base(s: pygame.Surface, t: TileContext) -> None:
 def paint_wall(s: pygame.Surface, t: TileContext) -> None:
     """Stone wall in 3/4 view: mossy top surface, brick front face where exposed."""
     top = shade(t.color, 1.12)
-    s.fill(top)
-    _speckle(s, t.rng, [shade(top, 0.9), shade(top, 1.08)], 12)
-    _speckle(s, t.rng, [(84, 120, 64), (70, 104, 56)], t.rng.randint(0, 4))
+    s.fill(shade(t.color, 0.62))  # mortar between the capstones
+    for row, y in enumerate(range(0, 16, 4)):
+        for x in range(-2 * (row % 2), 16, 5):
+            stone = shade(top, t.rng.uniform(0.86, 1.08))
+            pygame.draw.rect(s, stone, (x, y, 4, 3))
+            s.set_at((max(0, x), y), shade(stone, 1.18))
+    for _ in range(t.rng.randint(0, 3)):  # moss clumps
+        x, y = t.rng.randrange(1, 14), t.rng.randrange(1, 7)
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1), (2, 0)):
+            s.set_at((x + dx, y + dy), t.rng.choice([(84, 128, 66), (70, 110, 56), (102, 146, 78)]))
     face_top = 16
     if t.neighbour(0, 1) != "wall":
         face_top = 8
@@ -390,6 +397,27 @@ class TilePainter:
                 for d in range(depth):
                     x, y = {"n": (i, d), "s": (i, 15 - d), "w": (d, i), "e": (15 - d, i)}[side]
                     surface.set_at((ox + x, oy + y), foam)
+        self._round_corners(surface, t, ox, oy)
+
+    @staticmethod
+    def _round_corners(surface: pygame.Surface, t: TileContext, ox: int, oy: int) -> None:
+        """Round off convex water corners with land and a foam edge."""
+        radius = 5
+        foam = (226, 240, 250, 220)
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            side, vertical = t.neighbour(dx, 0), t.neighbour(0, dy)
+            if side in (None, "water", "bridge") or vertical in (None, "water", "bridge"):
+                continue
+            land = t.color_at(t.col + dx, t.row) or t.color
+            for y in range(radius):
+                for x in range(radius):
+                    d = math.hypot(x + 0.5 - radius, y + 0.5 - radius)
+                    px = x if dx < 0 else 15 - x
+                    py = y if dy < 0 else 15 - y
+                    if d > radius:
+                        surface.set_at((ox + px, oy + py), (*shade(land, 0.62), 255))
+                    elif d > radius - 1.6:
+                        surface.set_at((ox + px, oy + py), foam)
 
     def trees(self) -> list[TreeSprite]:
         """Every tree on the map, ready for depth-sorted drawing."""

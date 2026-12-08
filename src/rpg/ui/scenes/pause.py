@@ -27,6 +27,7 @@ class PauseScene(Scene):
         self._gameplay = gameplay
         self._menu = Menu(OPTIONS)
         self._status = ""
+        self._cursor = pygame.transform.scale_by(ctx.sprites.icon("iron_sword"), 1.5)
 
     def handle_event(self, event: pygame.event.Event) -> None:
         """Run the chosen option; Esc resumes."""
@@ -49,13 +50,32 @@ class PauseScene(Scene):
             self.ctx.running = False
 
     def draw(self, surface: pygame.Surface) -> None:
-        """Draw the menu over the dimmed game."""
-        theme.dim_screen(surface)
+        """Draw the menu panel over the dimmed game."""
+        theme.dim_screen(surface, 160)
         fonts = self.ctx.fonts
         w, h = surface.get_size()
-        theme.draw_text(surface, "Paused", fonts.large, theme.ACCENT, (w / 2, h * 0.25), "center")
-        self._menu.draw(surface, fonts.normal, (w // 2, int(h * 0.36)))
+        panel = pygame.Rect(0, 0, 340, 330)
+        panel.center = (w // 2, h // 2)
+        theme.draw_panel(surface, panel)
+        theme.draw_text(
+            surface,
+            "Paused",
+            fonts.large,
+            theme.ACCENT,
+            (panel.centerx, panel.top + 26),
+            "midtop",
+            shadow=True,
+        )
+        self._menu.draw(
+            surface, fonts.normal, (panel.centerx, panel.top + 90), spacing=40, cursor=self._cursor
+        )
         if self._status:
             theme.draw_text(
-                surface, self._status, fonts.normal, theme.TEXT, (w / 2, h * 0.75), "center"
+                surface,
+                self._status,
+                fonts.normal,
+                theme.HEAL,
+                (w / 2, panel.bottom + 26),
+                "center",
+                outline=True,
             )

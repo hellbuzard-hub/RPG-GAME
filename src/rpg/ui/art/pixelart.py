@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 
 import pygame
 
@@ -45,6 +47,20 @@ def mix(a: Sequence[int], b: Sequence[int], t: float) -> Color:
     """Linear blend from ``a`` (t=0) to ``b`` (t=1)."""
     r, g, bl = (round(x + (y - x) * t) for x, y in zip(a[:3], b[:3], strict=True))
     return (r, g, bl)
+
+
+@lru_cache(maxsize=256)
+def glow(color: Color, radius: int, level: int = 4) -> pygame.Surface:
+    """A soft radial glow for additive blending; ``level`` 1-4 sets its brightness."""
+    size = radius * 2 + 1
+    surface = pygame.Surface((size, size))
+    strength = max(0, min(level, 4)) / 4
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x - radius, y - radius) / (radius + 0.5)
+            k = max(0.0, 1 - d) ** 2 * strength
+            surface.set_at((x, y), (round(color[0] * k), round(color[1] * k), round(color[2] * k)))
+    return surface
 
 
 def silhouette(surface: pygame.Surface, color: Color) -> pygame.Surface:

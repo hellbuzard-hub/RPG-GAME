@@ -14,7 +14,7 @@ from rpg.ui import input as keys
 from rpg.ui import navigation, session, theme
 from rpg.ui.camera import Camera
 from rpg.ui.context import AppContext
-from rpg.ui.hud import MessageLog, draw_hud
+from rpg.ui.hud import Hud, MessageLog
 from rpg.ui.renderer import WorldRenderer
 from rpg.ui.scene import Scene
 from rpg.ui.scenes.dialogue import DialogueScene
@@ -32,8 +32,9 @@ class GameplayScene(Scene):
     def __init__(self, ctx: AppContext, world: World) -> None:
         super().__init__(ctx)
         self.world = world
-        self.renderer = WorldRenderer(world, ctx.fonts)
+        self.renderer = WorldRenderer(world, ctx.fonts, sprites=ctx.sprites)
         self.messages = MessageLog()
+        self.hud = Hud(ctx.fonts, ctx.sprites, world)
         cfg = ctx.data.config
         map_w, map_h = world.tilemap.pixel_size
         self.camera = Camera(cfg.window_width, cfg.window_height, map_w, map_h)
@@ -137,6 +138,7 @@ class GameplayScene(Scene):
         self._attack_pressed = False
         self.world.update(dt, inputs)
         self.renderer.update(dt)
+        self.hud.update(dt)
         self.messages.update(dt)
         self.camera.follow_smooth(player.position, dt)
         if not player.is_alive and not self._game_over_shown:
@@ -149,10 +151,4 @@ class GameplayScene(Scene):
         """Draw the world and HUD."""
         surface.fill(theme.BACKGROUND)
         self.renderer.draw(surface, self.camera)
-        draw_hud(
-            surface,
-            self.ctx.fonts,
-            self.world,
-            self.messages,
-            show_prompts=self.ctx.scenes.top is self,
-        )
+        self.hud.draw(surface, self.world, self.messages, show_prompts=self.ctx.scenes.top is self)

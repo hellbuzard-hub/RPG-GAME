@@ -128,3 +128,39 @@ def test_quit_event_stops_app(app: App) -> None:
     pygame.event.post(pygame.event.Event(pygame.QUIT))
     app.tick(FRAME)
     assert not app.ctx.running
+
+
+def test_dialogue_types_out_and_confirm_skips(app: App) -> None:
+    scene = start_new_game(app)
+    elder = next(n for n in scene.world.npcs if n.definition.id == "elder")
+    scene.world.player.position = elder.position + Vec2(20, 0)
+    press(app, pygame.K_e)
+    dialogue = app.ctx.scenes.top
+    assert isinstance(dialogue, DialogueScene)
+    assert dialogue._typing
+    press(app, pygame.K_RETURN)  # first confirm only finishes the line
+    assert not dialogue._typing
+    assert app.ctx.scenes.top is dialogue
+
+
+def test_inventory_grid_navigation(app: App) -> None:
+    scene = start_new_game(app)
+    for item in ("iron_sword", "wolf_pelt", "bone_shard", "slime_gel", "chainmail"):
+        scene.world.player.inventory.add(item)
+    press(app, pygame.K_i)
+    inventory = app.ctx.scenes.top
+    assert isinstance(inventory, InventoryScene)
+    press(app, pygame.K_DOWN)
+    assert inventory.selected == 4
+    press(app, pygame.K_LEFT)
+    assert inventory.selected == 3
+    press(app, pygame.K_UP)
+    assert inventory.selected == 0
+
+
+def test_item_effect_summaries(game_data: GameData) -> None:
+    from rpg.ui.scenes.inventory import describe_effect
+
+    assert describe_effect(game_data.items["health_potion"]) == "Restores 30 HP"
+    assert describe_effect(game_data.items["chainmail"]) == "DEF +5   HP +15   SPD -10"
+    assert describe_effect(game_data.items["iron_sword"]) == "ATK +6   CRIT +5%"
