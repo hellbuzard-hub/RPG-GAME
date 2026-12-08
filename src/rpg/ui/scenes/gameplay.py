@@ -57,26 +57,21 @@ class GameplayScene(Scene):
         )
 
     def _on_hit(self, event: Event) -> None:
-        target = event.data["target"]
-        critical = event.data["critical"]
-        if target is self.world.player:
-            color = theme.DANGER
-        else:
-            color = theme.ACCENT if critical else theme.TEXT
-        label = f"{event.data['amount']}{'!' if critical else ''}"
-        self.renderer.add_floating_text(label, target.position, color)
+        self.renderer.on_hit(event.data["target"], event.data["amount"], event.data["critical"])
 
     def _on_enemy_killed(self, event: Event) -> None:
         enemy: Enemy = event.data["enemy"]
+        self.renderer.on_enemy_killed(enemy)
         self.messages.add(f"Defeated {enemy.name} (+{event.data['xp']} XP)")
 
     def _on_level_up(self, event: Event) -> None:
         self.messages.add(f"Level up! You are now level {event.data['level']}.", theme.ACCENT)
-        self.renderer.add_floating_text("LEVEL UP", self.world.player.position, theme.ACCENT)
+        self.renderer.on_level_up()
 
     def _on_item_picked_up(self, event: Event) -> None:
         name = self.ctx.data.items[event.data["item_id"]].name
         self.messages.add(f"Picked up {event.data['quantity']}x {name}", theme.HEAL)
+        self.renderer.on_pickup()
 
     # --- input -------------------------------------------------------------------
 
@@ -143,7 +138,7 @@ class GameplayScene(Scene):
         self.world.update(dt, inputs)
         self.renderer.update(dt)
         self.messages.update(dt)
-        self.camera.follow(player.position)
+        self.camera.follow_smooth(player.position, dt)
         if not player.is_alive and not self._game_over_shown:
             self._death_time += dt
             if self._death_time >= GAME_OVER_DELAY:

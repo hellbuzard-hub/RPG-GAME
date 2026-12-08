@@ -17,6 +17,8 @@ HEAL: Color = (110, 210, 120)
 XP: Color = (90, 150, 230)
 PANEL: tuple[int, int, int, int] = (20, 18, 26, 225)
 PANEL_BORDER: Color = (120, 100, 70)
+OUTLINE: Color = (16, 12, 20)
+_OUTLINE_OFFSETS = ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1), (-1, 1), (1, -1))
 
 Anchor = Literal["topleft", "midtop", "center", "topright", "midleft", "midbottom"]
 
@@ -38,10 +40,27 @@ def draw_text(
     color: Color,
     pos: tuple[float, float],
     anchor: Anchor = "topleft",
+    *,
+    shadow: bool = False,
+    outline: bool = False,
+    alpha: int = 255,
 ) -> pygame.Rect:
-    """Render ``text`` with its ``anchor`` point at ``pos``; returns the drawn rect."""
+    """Render ``text`` with its ``anchor`` point at ``pos``; returns the drawn rect.
+
+    ``shadow`` adds a drop shadow and ``outline`` a dark border, both for
+    legibility over busy backgrounds. ``alpha`` fades the whole label.
+    """
     image = font.render(text, True, color)
     rect = image.get_rect(**{anchor: (round(pos[0]), round(pos[1]))})
+    if shadow or outline:
+        dark = font.render(text, True, OUTLINE)
+        if alpha < 255:
+            dark.set_alpha(alpha)
+        offsets = _OUTLINE_OFFSETS if outline else ((2, 2),)
+        for dx, dy in offsets:
+            surface.blit(dark, rect.move(dx, dy))
+    if alpha < 255:
+        image.set_alpha(alpha)
     surface.blit(image, rect)
     return rect
 

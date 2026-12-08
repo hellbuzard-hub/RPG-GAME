@@ -1,177 +1,497 @@
-"""Draws the world with simple shapes, so the game needs no art assets."""
+"""Pixel-art world renderer.
+
+The world is drawn onto a low-resolution canvas (one canvas pixel per art
+pixel) and scaled up with nearest-neighbour filtering, so sprites, tiles and
+particles share one crisp pixel grid. Text and the vignette are drawn
+afterwards at full resolution for readability.
+"""
 
 from __future__ import annotations
 
 import math
+import random
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import pygame
 
-from rpg.core.geometry import Rect, Vec2
+from rpg.core.geometry import Vec2
 from rpg.entities.character import Character
-from rpg.entities.enemy import AiState
-from rpg.systems.combat import attack_area
+from rpg.entities.enemy import AiState, Enemy
+from rpg.entities.entity import Entity
+from rpg.entities.npc import Npc
+from rpg.entities.player import Player
 from rpg.ui import theme
+from rpg.ui.art.pixelart import Color, mix, parse, shade, tinted
+from rpg.ui.art.sprites import Facing, SpriteBank
+from rpg.ui.art.tiles import ART_TILE, TilePainter
 from rpg.ui.camera import Camera
+from rpg.ui.effects import (
+    DeathEffect,
+    FloatingText,
+    Particle,
+    ParticleSystem,
+    ScreenShake,
+    Slash,
+    advance,
+)
 from rpg.world.world import World
 
-SWING_DURATION = 0.12
-FLOATING_TEXT_LIFETIME = 0.9
+HIT_FLASH_SECONDS = 0.09
+FIREFLY_LIMIT = 24
+EXCLAIM = ("ooo", "oyo", "oyo", "oyo", "ooo", "oyo", "ooo")
+BUBBLE = (".ooooooo.", "owwwwwwwo", "owdwdwdwo", "owwwwwwwo", ".oooowoo.", "....oo...")
+_EXCLAIM_PALETTE: dict[str, Color] = {"o": (90, 20, 20), "y": (255, 214, 80)}
+_BUBBLE_PALETTE: dict[str, Color] = {"o": (40, 34, 44), "w": (244, 240, 230), "d": (40, 34, 44)}
 
 
 @dataclass(slots=True)
-class FloatingText:
-    """A short-lived label (damage numbers, "LEVEL UP") that drifts upward."""
+class _Anim:
+    """Per-entity animation state, derived from how it moved since last step."""
 
-    text: str
-    position: Vec2
-    color: theme.Color
-    age: float = 0.0
+    last: Vec2
+    facing: Facing = Facing.DOWN
+    walk_time: float = 0.0
+    moving: bool = False
+
+    @property
+    def frame(self) -> int:
+        """Sprite frame: 0 standing, alternating 1/2 while walking."""
+        return 1 + int(self.walk_time * 8) % 2 if self.moving else 0
+
+
+def sprite_key(entity: Entity) -> str:
+    """The art id for an entity (its class, enemy or NPC definition id)."""
+    if isinstance(entity, Player):
+        return entity.class_def.id
+    if isinstance(entity, Enemy | Npc):
+        return entity.definition.id
+    raise TypeError(f"No sprite for {type(entity).__name__}")
 
 
 class WorldRenderer:
-    """Renders one :class:`World`. The static tile map is pre-rendered once."""
+    """Draws one :class:`World` and owns its visual effects."""
 
-    def __init__(self, world: World, fonts: theme.Fonts) -> None:
+    def __init__(self, world: World, fonts: theme.Fonts, rng: random.Random | None = None) -> None:
+        cfg = world.data.config
+        if cfg.tile_size % ART_TILE:
+            raise ValueError(f"tile_size must be a multiple of {ART_TILE} for pixel art")
         self.world = world
         self.fonts = fonts
-        self._map_surface = self._render_map()
-        self._swing_left = 0.0
-        self._floating: list[FloatingText] = []
+        self.scale = cfg.tile_size // ART_TILE
+        self.canvas = pygame.Surface(
+            (math.ceil(cfg.window_width / self.scale), math.ceil(cfg.window_height / self.scale))
+        )
+        self.sprites = SpriteBank()
+        painter = TilePainter(world.tilemap)
+        self._ground = painter.ground()
+        self._water = painter.water_frames()
+        self._trees = painter.trees()
+        self._forest = [
+            (c, r)
+            for r in range(world.tilemap.rows)
+            for c in range(world.tilemap.cols)
+            if (tile := world.tilemap.tile_at(c, r)) is not None and tile.style == "forest"
+        ]
+        self._rng = rng or random.Random()
+        self.particles = ParticleSystem(self._rng)
+        self.shake = ScreenShake()
+        self._slashes: list[Slash] = []
+        self._deaths: list[DeathEffect] = []
+        self._texts: list[FloatingText] = []
+        self._anim: dict[int, _Anim] = {}
+        self._flash: dict[int, float] = {}
+        self._hurt_overlay = 0.0
+        self._time = 0.0
+        self._dust_timer = 0.0
+        self._exclaim = parse(EXCLAIM, _EXCLAIM_PALETTE)
+        self._bubble = parse(BUBBLE, _BUBBLE_PALETTE)
+        self._glow_cache: dict[tuple[Color, int, int], pygame.Surface] = {}
+        self._shadow_cache: dict[int, pygame.Surface] = {}
+        self._small_icons: dict[str, pygame.Surface] = {}
+        self._vignette: pygame.Surface | None = None
 
-    # --- effects ---------------------------------------------------------------
+    # --- reactions to gameplay events -----------------------------------------------
 
     def show_swing(self) -> None:
-        """Flash the player's attack area."""
-        self._swing_left = SWING_DURATION
+        """Start a slash arc in front of the player."""
+        player = self.world.player
+        reach = self.world.data.config.player_attack_range
+        self._slashes.append(Slash(player.position, player.facing, reach + player.size / 2))
 
-    def add_floating_text(self, text: str, position: Vec2, color: theme.Color) -> None:
-        """Spawn a floating label at a world position."""
-        self._floating.append(FloatingText(text, position, color))
+    def add_floating_text(
+        self, text: str, position: Vec2, color: Color, *, big: bool = False
+    ) -> None:
+        """Pop a label up from a world position."""
+        drift = Vec2(self._rng.uniform(-12, 12), -46)
+        self._texts.append(FloatingText(text, position, color, big=big, drift=drift))
+
+    def on_hit(self, target: Character, amount: int, critical: bool) -> None:
+        """Flash, spray particles, shake and show the damage number."""
+        self._flash[id(target)] = HIT_FLASH_SECONDS
+        is_player = target is self.world.player
+        color = (220, 50, 50) if is_player else self._blood(target)
+        self.particles.burst(
+            target.position, color, 10 if critical else 6, gravity=260, speed=(50, 150)
+        )
+        if critical:
+            self.particles.burst(
+                target.position, (255, 250, 220), 8, speed=(80, 200), glow=True, life=(0.1, 0.25)
+            )
+        if is_player:
+            self.shake.add(0.45)
+            self._hurt_overlay = 0.25
+        else:
+            self.shake.add(0.3 if critical else 0.1)
+        label = f"{amount}!" if critical else str(amount)
+        text_color = theme.DANGER if is_player else (theme.ACCENT if critical else theme.TEXT)
+        self.add_floating_text(label, target.position, text_color, big=critical)
+
+    def on_enemy_killed(self, enemy: Enemy) -> None:
+        """Play the death animation and a burst of particles."""
+        self._deaths.append(DeathEffect(sprite_key(enemy), enemy.position, enemy.facing))
+        self.particles.burst(enemy.position, self._blood(enemy), 16, gravity=200, speed=(40, 170))
+        self.particles.burst(
+            enemy.position, (210, 206, 200), 10, speed=(10, 50), life=(0.4, 0.8), size=(2, 3)
+        )
+
+    def on_level_up(self) -> None:
+        """Golden ring burst around the player."""
+        player = self.world.player
+        for i in range(36):
+            angle = i / 36 * math.tau
+            self.particles.emit(
+                Particle(
+                    player.position,
+                    Vec2(math.cos(angle), math.sin(angle)) * 120,
+                    life=0.7,
+                    color=(255, 214, 90),
+                    size=2,
+                    drag=2.5,
+                    glow=True,
+                )
+            )
+        self.add_floating_text("LEVEL UP!", player.position - Vec2(0, 14), theme.ACCENT, big=True)
+
+    def on_pickup(self) -> None:
+        """Sparkle when collecting an item."""
+        self.particles.burst(
+            self.world.player.position,
+            (255, 240, 170),
+            8,
+            speed=(20, 70),
+            life=(0.3, 0.6),
+            glow=True,
+        )
+
+    def _blood(self, character: Character) -> Color:
+        if isinstance(character, Enemy):
+            return shade(character.definition.color, 0.9)
+        return (220, 50, 50)
+
+    # --- update ------------------------------------------------------------------------
 
     def update(self, dt: float) -> None:
-        """Advance visual effects."""
-        self._swing_left = max(0.0, self._swing_left - dt)
-        for label in self._floating:
-            label.age += dt
-        self._floating = [f for f in self._floating if f.age < FLOATING_TEXT_LIFETIME]
+        """Advance animations and effects by ``dt`` seconds."""
+        self._time += dt
+        self.particles.update(dt)
+        self.shake.update(dt)
+        advance(self._slashes, dt)
+        advance(self._deaths, dt)
+        advance(self._texts, dt)
+        self._hurt_overlay = max(0.0, self._hurt_overlay - dt)
+        self._flash = {k: v - dt for k, v in self._flash.items() if v - dt > 0}
 
-    # --- drawing ---------------------------------------------------------------
+        world = self.world
+        live: set[int] = set()
+        for entity in (world.player, *world.enemies, *world.npcs):
+            live.add(id(entity))
+            self._update_anim(entity, dt)
+        self._anim = {k: v for k, v in self._anim.items() if k in live}
+        self._ambient(dt)
 
-    def _render_map(self) -> pygame.Surface:
-        tilemap = self.world.tilemap
-        ts = tilemap.tile_size
-        surface = pygame.Surface(tilemap.pixel_size)
-        for row in range(tilemap.rows):
-            for col in range(tilemap.cols):
-                tile = tilemap.tile_at(col, row)
-                assert tile is not None
-                rect = pygame.Rect(col * ts, row * ts, ts, ts)
-                self._draw_tile(surface, rect, tile.name, tile.color, (col * 7 + row * 13) % 5)
-        return surface
+    def _update_anim(self, entity: Entity, dt: float) -> None:
+        anim = self._anim.get(id(entity))
+        if anim is None:
+            anim = self._anim[id(entity)] = _Anim(entity.position)
+        delta = entity.position - anim.last
+        knocked = isinstance(entity, Character) and entity.knockback_left > 0
+        anim.moving = delta.length() > 0.05 and not knocked
+        if anim.moving:
+            anim.walk_time += dt
+            anim.facing = Facing.from_vector(delta.x, delta.y)
+        else:
+            anim.walk_time = 0.0
+            if isinstance(entity, Character):
+                anim.facing = Facing.from_vector(entity.facing.x, entity.facing.y)
+            elif isinstance(entity, Npc):
+                to_player = self.world.player.position - entity.position
+                near = to_player.length() < self.world.data.config.interact_radius * 2.5
+                anim.facing = Facing.from_vector(to_player.x, to_player.y) if near else Facing.DOWN
+        anim.last = entity.position
 
-    @staticmethod
-    def _draw_tile(
-        surface: pygame.Surface, rect: pygame.Rect, name: str, color: theme.Color, noise: int
-    ) -> None:
-        """Draw one tile. Known tile names get a little decoration; others are flat."""
-        shade = tuple(max(0, min(255, c + (noise - 2) * 3)) for c in color)
-        pygame.draw.rect(surface, shade, rect)
-        dark = tuple(max(0, c - 25) for c in color)
-        if name == "Tree":
-            pygame.draw.rect(surface, (60, 104, 54), rect)
-            pygame.draw.circle(surface, color, rect.center, rect.width // 2 - 1)
-            pygame.draw.circle(surface, dark, rect.center, rect.width // 2 - 1, width=2)
-        elif name == "Wall":
-            for y in range(rect.top + 8, rect.bottom, 8):
-                pygame.draw.line(surface, dark, (rect.left, y), (rect.right - 1, y))
-        elif name == "Water":
-            y = rect.top + 8 + noise * 3
-            pygame.draw.line(surface, (90, 140, 200), (rect.left + 6, y), (rect.left + 18, y), 2)
-        elif name == "Bridge":
-            for x in range(rect.left, rect.right, 8):
-                pygame.draw.line(surface, dark, (x, rect.top), (x, rect.bottom - 1))
-        elif name == "Grass" and noise == 0:
-            pygame.draw.line(
-                surface, dark, (rect.left + 10, rect.top + 20), (rect.left + 12, rect.top + 15)
+    def _ambient(self, dt: float) -> None:
+        player = self.world.player
+        anim = self._anim.get(id(player))
+        if anim is not None and anim.moving:
+            self._dust_timer -= dt
+            if self._dust_timer <= 0:
+                self._dust_timer = 0.18
+                feet = Vec2(player.position.x, player.hitbox.bottom - 2)
+                self.particles.burst(
+                    feet,
+                    (196, 178, 140),
+                    2,
+                    speed=(8, 24),
+                    life=(0.25, 0.45),
+                    direction=Vec2(0, -1),
+                    spread=2.0,
+                    drag=3.0,
+                )
+        fireflies = sum(1 for p in self.particles.particles if p.glow and p.life > 2)
+        if self._forest and fireflies < FIREFLY_LIMIT and self._rng.random() < dt * 8:
+            col, row = self._rng.choice(self._forest)
+            ts = self.world.tilemap.tile_size
+            pos = Vec2((col + self._rng.random()) * ts, (row + self._rng.random()) * ts)
+            vel = Vec2(self._rng.uniform(-8, 8), self._rng.uniform(-10, 2))
+            self.particles.emit(
+                Particle(
+                    pos, vel, life=self._rng.uniform(2.5, 4.5), color=(210, 250, 120), glow=True
+                )
             )
+        for pickup in self.world.pickups:
+            if self._rng.random() < dt * 2.5:
+                offset = Vec2(self._rng.uniform(-8, 8), self._rng.uniform(-14, 2))
+                self.particles.emit(
+                    Particle(
+                        pickup.position + offset,
+                        Vec2(0, -10),
+                        life=0.4,
+                        color=(255, 250, 210),
+                        glow=True,
+                    )
+                )
 
-    def _screen_rect(self, rect: Rect, camera: Camera) -> pygame.Rect:
-        x, y = camera.to_screen(Vec2(rect.x, rect.y))
-        return pygame.Rect(x, y, round(rect.width), round(rect.height))
+    # --- drawing -------------------------------------------------------------------------
 
     def draw(self, surface: pygame.Surface, camera: Camera) -> None:
-        """Draw the map, entities and effects as seen through ``camera``."""
-        surface.blit(self._map_surface, camera.to_screen(Vec2()))
-        for pickup in self.world.pickups:
-            cx, cy = camera.to_screen(pickup.position)
-            bob = math.sin(self.world.elapsed * 5) * 2
-            points = [
-                (cx, cy - 7 + bob),
-                (cx + 6, cy + bob),
-                (cx, cy + 7 + bob),
-                (cx - 6, cy + bob),
-            ]
-            pygame.draw.polygon(surface, (250, 220, 90), points)
-            pygame.draw.polygon(surface, (120, 90, 20), points, width=1)
-        nearest = self.world.nearest_npc()
-        for npc in self.world.npcs:
-            center = camera.to_screen(npc.position)
-            pygame.draw.circle(surface, npc.definition.color, center, npc.size // 2)
-            pygame.draw.circle(surface, (30, 24, 30), center, npc.size // 2, width=2)
-            if npc is nearest:
-                theme.draw_text(
-                    surface,
-                    npc.name,
-                    self.fonts.small,
-                    theme.TEXT,
-                    (center[0], center[1] - npc.size),
-                    "midbottom",
-                )
-        for enemy in self.world.enemies:
-            winding_up = enemy.state is AiState.WINDUP
-            self._draw_character(surface, camera, enemy, enemy.definition.color, winding_up)
-            if enemy.hp < enemy.stats.max_hp:
-                box = self._screen_rect(enemy.hitbox, camera)
-                bar = pygame.Rect(box.left, box.top - 7, box.width, 4)
-                theme.draw_bar(surface, bar, enemy.hp / enemy.stats.max_hp, theme.DANGER)
-        player = self.world.player
-        if self._swing_left > 0:
-            area = attack_area(
-                player.position,
-                player.facing,
-                player.size,
-                self.world.data.config.player_attack_range,
-            )
-            swing = pygame.Surface((round(area.width), round(area.height)), pygame.SRCALPHA)
-            swing.fill((255, 240, 200, 110))
-            surface.blit(swing, self._screen_rect(area, camera))
-        self._draw_character(
-            surface, camera, player, player.class_def.color, False, border=theme.ACCENT
-        )
-        for label in self._floating:
-            rise = label.age * 40
-            pos = camera.to_screen(label.position - Vec2(0, 18 + rise))
-            theme.draw_text(surface, label.text, self.fonts.normal, label.color, pos, "center")
+        """Render the world as seen through ``camera``."""
+        s = self.scale
+        shake_x, shake_y = self.shake.offset(self._rng)
+        ox = round(camera.offset.x / s) - shake_x
+        oy = round(camera.offset.y / s) - shake_y
+        canvas = self.canvas
+        canvas.fill((0, 0, 0))
+        canvas.blit(self._ground, (-ox, -oy))
+        canvas.blit(self._water[int(self._time * 3) % len(self._water)], (-ox, -oy))
 
-    def _draw_character(
+        def to_canvas(point: Vec2) -> tuple[int, int]:
+            return round(point.x / s) - ox, round(point.y / s) - oy
+
+        view = canvas.get_rect().inflate(64, 64)
+        self._draw_pickups(to_canvas)
+
+        # Depth-sort everything that stands on the ground by its base, so
+        # characters walk behind tree canopies and in front of each other.
+        drawables: list[tuple[float, Callable[[], object]]] = []
+        for tree in self._trees:
+            tx, ty = tree.x - ox, tree.bottom - oy
+            if view.collidepoint(tx, ty):
+                drawables.append(
+                    (tree.bottom, partial(canvas.blit, tree.image, (tx - 12, ty - 27)))
+                )
+        world = self.world
+        nearest = world.nearest_npc()
+        for npc in world.npcs:
+            draw_npc = partial(self._draw_entity, npc, to_canvas, npc is nearest)
+            drawables.append((npc.hitbox.bottom / s, draw_npc))
+        for enemy in world.enemies:
+            drawables.append(
+                (enemy.hitbox.bottom / s, partial(self._draw_entity, enemy, to_canvas))
+            )
+        for death in self._deaths:
+            drawables.append((death.position.y / s, partial(self._draw_death, death, to_canvas)))
+        player = world.player
+        drawables.append((player.hitbox.bottom / s, partial(self._draw_entity, player, to_canvas)))
+        for _, draw in sorted(drawables, key=lambda item: item[0]):
+            draw()
+
+        for slash in self._slashes:
+            self._draw_slash(slash, to_canvas)
+        self._draw_particles(to_canvas)
+
+        pygame.transform.scale(canvas, (canvas.get_width() * s, canvas.get_height() * s), surface)
+        self._draw_overlays(surface, camera, (shake_x * s, shake_y * s), nearest)
+
+    def _shadow(self, width: int) -> pygame.Surface:
+        if width not in self._shadow_cache:
+            shadow = pygame.Surface((width, max(3, width // 3)), pygame.SRCALPHA)
+            pygame.draw.ellipse(shadow, (0, 0, 0, 80), shadow.get_rect())
+            self._shadow_cache[width] = shadow
+        return self._shadow_cache[width]
+
+    def _draw_pickups(self, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
+        for pickup in self.world.pickups:
+            x, y = to_canvas(pickup.position)
+            if pickup.item_id not in self._small_icons:
+                self._small_icons[pickup.item_id] = pygame.transform.scale(
+                    self.sprites.icon(pickup.item_id), (12, 12)
+                )
+            bob = round(math.sin(self._time * 4 + x * 0.3) * 1.5)
+            shadow = self._shadow(8)
+            self.canvas.blit(shadow, (x - 4, y + 2))
+            self.canvas.blit(self._small_icons[pickup.item_id], (x - 6, y - 9 + bob))
+
+    def _draw_entity(
+        self,
+        entity: Character | Npc,
+        to_canvas: Callable[[Vec2], tuple[int, int]],
+        talk_target: bool = False,
+    ) -> None:
+        key = sprite_key(entity)
+        anim = self._anim.get(id(entity)) or _Anim(entity.position)
+        fx, fy = to_canvas(Vec2(entity.position.x, entity.hitbox.bottom))
+        shadow = self._shadow(12)
+        self.canvas.blit(shadow, (fx - 6, fy - 3))
+        if not self.sprites.has_character(key):
+            return
+        if isinstance(entity, Player) and entity.is_invulnerable and int(self._time * 20) % 2:
+            return
+        flashing = id(entity) in self._flash
+        image = (self.sprites.flash if flashing else self.sprites.character)(
+            key, anim.facing, anim.frame
+        )
+        winding_up = isinstance(entity, Enemy) and entity.state is AiState.WINDUP
+        if winding_up and not flashing:
+            pulse = 60 + round(40 * (1 + math.sin(self._time * 30)) / 2)
+            image = tinted(image, (pulse, 0, 0))
+        beast = self.sprites.art.beasts.get(key)
+        if beast is not None and beast.squash:
+            stretch = 0.78 if winding_up else 1 + 0.07 * math.sin(self._time * 6 + id(entity) % 7)
+            image = pygame.transform.scale(image, (round(16 / stretch), round(16 * stretch)))
+        bob = -1 if isinstance(entity, Npc) and int(self._time * 1.5 + id(entity) % 3) % 2 else 0
+        w, h = image.get_size()
+        top = fy - h + 1 + bob
+        self.canvas.blit(image, (fx - w // 2, top))
+        if winding_up:
+            self.canvas.blit(self._exclaim, (fx - 1, top - 9))
+        if isinstance(entity, Enemy) and entity.hp < entity.stats.max_hp:
+            fraction = entity.hp / entity.stats.max_hp
+            pygame.draw.rect(self.canvas, (20, 16, 22), (fx - 7, top - 4, 14, 3))
+            pygame.draw.rect(self.canvas, (70, 24, 28), (fx - 6, top - 3, 12, 1))
+            pygame.draw.rect(self.canvas, (226, 64, 64), (fx - 6, top - 3, round(12 * fraction), 1))
+        if talk_target:
+            bob_bubble = round(math.sin(self._time * 4))
+            self.canvas.blit(self._bubble, (fx - 4, top - 9 + bob_bubble))
+
+    def _draw_death(self, death: DeathEffect, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
+        progress = death.age / death.duration
+        facing = Facing.from_vector(death.facing.x, death.facing.y)
+        getter = self.sprites.flash if progress < 0.3 else self.sprites.character
+        image = getter(death.sprite_key, facing, 0)
+        size = max(1, round(16 * (1 - progress * 0.6)))
+        image = pygame.transform.scale(image, (size, size))
+        image.set_alpha(round(255 * (1 - progress)))
+        x, y = to_canvas(death.position)
+        self.canvas.blit(image, (x - size // 2, y - size // 2))
+
+    def _draw_slash(self, slash: Slash, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
+        if slash.progress >= 0.95:
+            return
+        cx, cy = to_canvas(slash.origin)
+        radius = max(6, round(slash.reach * 0.62 / self.scale))
+        angle = math.atan2(-slash.facing.y, slash.facing.x)
+        eased = 1 - (1 - slash.progress) ** 3
+        head = angle + 1.3 - 2.6 * eased
+        tail = min(head + 1.1, angle + 1.3)
+        rect = pygame.Rect(cx - radius, cy - radius, radius * 2, radius * 2)
+        fade = 1 - slash.progress
+        outer = mix((120, 90, 60), (255, 226, 150), fade)
+        pygame.draw.arc(self.canvas, outer, rect, head, tail, 3)
+        pygame.draw.arc(self.canvas, (255, 255, 255), rect.inflate(-2, -2), head + 0.15, tail, 1)
+
+    def _glow(self, color: Color, radius: int, level: int) -> pygame.Surface:
+        key = (color, radius, level)
+        if key not in self._glow_cache:
+            size = radius * 2 + 1
+            glow = pygame.Surface((size, size))
+            strength = level / 4
+            for y in range(size):
+                for x in range(size):
+                    d = math.hypot(x - radius, y - radius) / (radius + 0.5)
+                    k = max(0.0, 1 - d) ** 2 * strength
+                    glow.set_at(
+                        (x, y), (round(color[0] * k), round(color[1] * k), round(color[2] * k))
+                    )
+            self._glow_cache[key] = glow
+        return self._glow_cache[key]
+
+    def _draw_particles(self, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
+        bounds = self.canvas.get_rect()
+        for p in self.particles.particles:
+            x, y = to_canvas(p.position)
+            if not bounds.collidepoint(x, y):
+                continue
+            if p.glow:
+                twinkle = 0.6 + 0.4 * math.sin(self._time * 9 + x) if p.life > 2 else 1.0
+                level = max(1, round(4 * p.remaining * twinkle))
+                if p.life > 2:  # fireflies fade in as well as out
+                    level = max(1, round(level * min(1.0, p.age / 0.6)))
+                glow = self._glow(p.color, 2 + p.size, level)
+                r = glow.get_width() // 2
+                self.canvas.blit(glow, (x - r, y - r), special_flags=pygame.BLEND_ADD)
+            else:
+                color = mix(shade(p.color, 0.5), p.color, p.remaining)
+                self.canvas.fill(color, (x, y, p.size, p.size))
+
+    def _draw_overlays(
         self,
         surface: pygame.Surface,
         camera: Camera,
-        character: Character,
-        color: theme.Color,
-        highlight: bool,
-        border: theme.Color = (20, 16, 20),
+        shake: tuple[int, int],
+        nearest: Npc | None,
     ) -> None:
-        # Flicker while invulnerable so hits are readable.
-        if character.is_invulnerable and int(character.invulnerable_left * 20) % 2:
-            return
-        if not character.is_alive:
-            color = (80, 70, 70)
-        rect = self._screen_rect(character.hitbox, camera)
-        pygame.draw.rect(surface, color, rect, border_radius=4)
-        if highlight:
-            border = theme.DANGER
-        pygame.draw.rect(surface, border, rect, width=3 if highlight else 2, border_radius=4)
-        eye = character.position + character.facing.normalized() * (character.size / 3)
-        pygame.draw.circle(surface, (20, 16, 20), camera.to_screen(eye), 3)
+        if self._vignette is None or self._vignette.get_size() != surface.get_size():
+            self._vignette = build_vignette(surface.get_size())
+        surface.blit(self._vignette, (0, 0))
+        if self._hurt_overlay > 0:
+            red = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+            red.fill((200, 20, 20, round(110 * self._hurt_overlay / 0.25)))
+            surface.blit(red, (0, 0))
+
+        def to_screen(point: Vec2) -> tuple[float, float]:
+            x, y = camera.to_screen(point)
+            return x + shake[0], y + shake[1]
+
+        if nearest is not None:
+            x, y = to_screen(nearest.position - Vec2(0, nearest.size + 26))
+            theme.draw_text(
+                surface,
+                nearest.name,
+                self.fonts.small,
+                theme.TEXT,
+                (x, y),
+                "midbottom",
+                outline=True,
+            )
+        for text in self._texts:
+            t = text.age / text.lifetime
+            font = self.fonts.large if text.big else self.fonts.normal
+            pos = text.position + text.drift * (1 - (1 - t) ** 2) - Vec2(0, 16)
+            x, y = to_screen(pos)
+            alpha = 255 if t < 0.6 else round(255 * (1 - (t - 0.6) / 0.4))
+            theme.draw_text(
+                surface, text.text, font, text.color, (x, y), "center", outline=True, alpha=alpha
+            )
+
+
+def build_vignette(size: tuple[int, int]) -> pygame.Surface:
+    """Darkened corners, built small and smoothly upscaled."""
+    small = pygame.Surface((96, 64), pygame.SRCALPHA)
+    for y in range(64):
+        for x in range(96):
+            d = math.hypot((x - 47.5) / 47.5, (y - 31.5) / 31.5) / math.sqrt(2)
+            alpha = max(0.0, (d - 0.45) / 0.55) ** 1.6 * 170
+            small.set_at((x, y), (8, 4, 16, round(alpha)))
+    return pygame.transform.smoothscale(small, size)

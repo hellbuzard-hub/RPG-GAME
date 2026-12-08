@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from rpg.core.geometry import Vec2
@@ -19,6 +20,14 @@ class Camera:
     world_width: int
     world_height: int
     offset: Vec2 = field(default_factory=Vec2)
+
+    def follow_smooth(self, target: Vec2, dt: float, rate: float = 10.0) -> None:
+        """Ease towards centring ``target``; ``rate`` sets how quickly (per second)."""
+        previous = self.offset
+        self.follow(target)
+        goal = self.offset
+        t = 1 - math.exp(-rate * dt)
+        self.offset = previous + (goal - previous) * t
 
     def follow(self, target: Vec2) -> None:
         """Centre the view on ``target`` as far as the map edges allow."""
