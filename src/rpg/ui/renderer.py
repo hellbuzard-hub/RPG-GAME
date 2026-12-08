@@ -17,13 +17,15 @@ from functools import partial
 import pygame
 
 from rpg.core.geometry import Vec2
+from rpg.data.definitions import QuestState
 from rpg.entities.character import Character
 from rpg.entities.enemy import AiState, Enemy
 from rpg.entities.entity import Entity
 from rpg.entities.npc import Npc
 from rpg.entities.player import Player
 from rpg.ui import theme
-from rpg.ui.art.pixelart import Color, glow, mix, parse, shade, tinted
+from rpg.ui.art import markers
+from rpg.ui.art.pixelart import Color, glow, mix, shade, tinted
 from rpg.ui.art.sprites import Facing, SpriteBank
 from rpg.ui.art.tiles import ART_TILE, TilePainter
 from rpg.ui.camera import Camera
@@ -40,10 +42,6 @@ from rpg.world.world import World
 
 HIT_FLASH_SECONDS = 0.09
 FIREFLY_LIMIT = 24
-EXCLAIM = ("ooo", "oyo", "oyo", "oyo", "ooo", "oyo", "ooo")
-BUBBLE = (".ooooooo.", "owwwwwwwo", "owdwdwdwo", "owwwwwwwo", ".oooowoo.", "....oo...")
-_EXCLAIM_PALETTE: dict[str, Color] = {"o": (90, 20, 20), "y": (255, 214, 80)}
-_BUBBLE_PALETTE: dict[str, Color] = {"o": (40, 34, 44), "w": (244, 240, 230), "d": (40, 34, 44)}
 
 
 @dataclass(slots=True)
@@ -111,8 +109,6 @@ class WorldRenderer:
         self._hurt_overlay = 0.0
         self._time = 0.0
         self._dust_timer = 0.0
-        self._exclaim = parse(EXCLAIM, _EXCLAIM_PALETTE)
-        self._bubble = parse(BUBBLE, _BUBBLE_PALETTE)
         self._shadow_cache: dict[int, pygame.Surface] = {}
         self._small_icons: dict[str, pygame.Surface] = {}
         self._vignette: pygame.Surface | None = None
@@ -162,7 +158,13 @@ class WorldRenderer:
         )
 
     def on_level_up(self) -> None:
-        """Golden ring burst around the player."""
+        """Golden ring burst and a "LEVEL UP!" label."""
+        self.celebrate()
+        player = self.world.player
+        self.add_floating_text("LEVEL UP!", player.position - Vec2(0, 14), theme.ACCENT, big=True)
+
+    def celebrate(self) -> None:
+        """Golden ring burst around the player (level-ups, finished quests)."""
         player = self.world.player
         for i in range(36):
             angle = i / 36 * math.tau
@@ -177,7 +179,6 @@ class WorldRenderer:
                     glow=True,
                 )
             )
-        self.add_floating_text("LEVEL UP!", player.position - Vec2(0, 14), theme.ACCENT, big=True)
 
     def on_pickup(self) -> None:
         """Sparkle when collecting an item."""
@@ -380,15 +381,28 @@ class WorldRenderer:
         top = fy - h + 1 + bob
         self.canvas.blit(image, (fx - w // 2, top))
         if winding_up:
-            self.canvas.blit(self._exclaim, (fx - 1, top - 9))
+            self.canvas.blit(markers.windup_marker(), (fx - 1, top - 9))
         if isinstance(entity, Enemy) and entity.hp < entity.stats.max_hp:
             fraction = entity.hp / entity.stats.max_hp
             pygame.draw.rect(self.canvas, (20, 16, 22), (fx - 7, top - 4, 14, 3))
             pygame.draw.rect(self.canvas, (70, 24, 28), (fx - 6, top - 3, 12, 1))
             pygame.draw.rect(self.canvas, (226, 64, 64), (fx - 6, top - 3, round(12 * fraction), 1))
-        if talk_target:
+        quest = (
+            self.world.quests.giver_state(entity.definition.id) if isinstance(entity, Npc) else None
+        )
+        if quest is not None:
+            marker = markers.quest_marker(ready=quest is QuestState.READY)
+            mx = fx - marker.get_width() // 2
+            my = top - marker.get_height() - 2 + round(math.sin(self._time * 3) * 1.5)
+            halo = glow((255, 200, 80), 6, 2)
+            r = halo.get_width() // 2
+            self.canvas.blit(
+                halo, (fx - r, my + marker.get_height() // 2 - r), special_flags=pygame.BLEND_ADD
+            )
+            self.canvas.blit(marker, (mx, my))
+        elif talk_target:
             bob_bubble = round(math.sin(self._time * 4))
-            self.canvas.blit(self._bubble, (fx - 4, top - 9 + bob_bubble))
+            self.canvas.blit(markers.talk_bubble(), (fx - 4, top - 9 + bob_bubble))
 
     def _draw_death(self, death: DeathEffect, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
         progress = death.age / death.duration

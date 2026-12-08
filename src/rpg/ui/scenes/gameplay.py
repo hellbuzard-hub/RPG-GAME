@@ -7,7 +7,7 @@ import pygame
 from rpg.core.errors import GameError, SaveError
 from rpg.core.events import Event
 from rpg.core.input import InputState
-from rpg.data.definitions import ItemKind
+from rpg.data.definitions import ItemKind, QuestDef
 from rpg.entities.enemy import Enemy
 from rpg.systems.item_use import use_item
 from rpg.ui import input as keys
@@ -20,6 +20,7 @@ from rpg.ui.scene import Scene
 from rpg.ui.scenes.dialogue import DialogueScene
 from rpg.ui.scenes.game_over import GameOverScene
 from rpg.ui.scenes.inventory import InventoryScene
+from rpg.ui.scenes.journal import JournalScene
 from rpg.ui.scenes.pause import PauseScene
 from rpg.world.world import World
 
@@ -56,6 +57,10 @@ class GameplayScene(Scene):
         bus.subscribe(
             "inventory_full", lambda _: self.messages.add("Inventory full!", theme.DANGER)
         )
+        bus.subscribe("quest_started", self._on_quest_started)
+        bus.subscribe("quest_progress", self._on_quest_progress)
+        bus.subscribe("quest_ready", self._on_quest_ready)
+        bus.subscribe("quest_completed", self._on_quest_completed)
 
     def _on_hit(self, event: Event) -> None:
         self.renderer.on_hit(event.data["target"], event.data["amount"], event.data["critical"])
@@ -74,6 +79,35 @@ class GameplayScene(Scene):
         self.messages.add(f"Picked up {event.data['quantity']}x {name}", theme.HEAL)
         self.renderer.on_pickup()
 
+    def _on_quest_started(self, event: Event) -> None:
+        quest: QuestDef = event.data["quest"]
+        self.hud.show_banner("New quest", quest.name)
+        self.messages.add(f"Quest accepted: {quest.name}  (L to view)", theme.ACCENT)
+
+    def _on_quest_progress(self, event: Event) -> None:
+        progress = event.data["progress"]
+        objective = progress.objective
+        self.messages.add(f"{objective.text}: {progress.current}/{objective.count}")
+
+    def _on_quest_ready(self, event: Event) -> None:
+        quest: QuestDef = event.data["quest"]
+        giver = self.ctx.data.npcs[quest.giver].name
+        self.messages.add(f"{quest.name}: return to {giver}", theme.HEAL)
+
+    def _on_quest_completed(self, event: Event) -> None:
+        quest: QuestDef = event.data["quest"]
+        self.hud.show_banner("Quest complete", quest.name)
+        self.messages.add(f"Quest complete: {quest.name}", theme.ACCENT)
+        rewards = quest.rewards
+        parts = [f"+{rewards.xp} XP"] if rewards.xp else []
+        if rewards.gold:
+            parts.append(f"+{rewards.gold} gold")
+        items = self.ctx.data.items
+        parts += [f"{s.quantity}x {items[s.item_id].name}" for s in rewards.items]
+        if parts:
+            self.messages.add("Reward: " + ", ".join(parts), theme.HEAL)
+        self.renderer.celebrate()
+
     # --- input -------------------------------------------------------------------
 
     def handle_event(self, event: pygame.event.Event) -> None:
@@ -87,6 +121,8 @@ class GameplayScene(Scene):
             self._talk()
         elif key in keys.INVENTORY:
             self.ctx.scenes.push(InventoryScene(self.ctx, self.world.player))
+        elif key in keys.JOURNAL:
+            self.ctx.scenes.push(JournalScene(self.ctx, self.world))
         elif key in keys.QUICK_POTION:
             self._quick_potion()
         elif key in keys.PAUSE:

@@ -1,4 +1,4 @@
-"""Heads-up display: portrait, health/XP, minimap, quick item, prompts and messages."""
+"""Heads-up display: portrait, health/XP, quests, minimap, quick item, prompts and messages."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ from dataclasses import dataclass
 
 import pygame
 
-from rpg.data.definitions import ItemKind
+from rpg.data.definitions import ItemKind, QuestState
 from rpg.ui import theme
+from rpg.ui.art import markers
 from rpg.ui.art.pixelart import shade
 from rpg.ui.art.sprites import Facing, SpriteBank
 from rpg.world.world import World
@@ -16,6 +17,16 @@ from rpg.world.world import World
 MESSAGE_LIFETIME = 4.0
 MAX_MESSAGES = 5
 MINIMAP_TILE = 3
+BANNER_TIME = 3.2
+MAX_TRACKED_QUESTS = 3
+
+
+@dataclass(slots=True)
+class _Banner:
+    title: str
+    subtitle: str
+    color: theme.Color
+    age: float = 0.0
 
 
 @dataclass(slots=True)
@@ -71,6 +82,7 @@ class Hud:
         self.fonts = fonts
         self.sprites = sprites
         self._time = 0.0
+        self._banner: _Banner | None = None
         self._minimap = self._build_minimap(world)
         key = world.player.class_def.id
         self._portrait = pygame.transform.scale_by(sprites.character(key, Facing.DOWN), 3)
@@ -89,21 +101,31 @@ class Hud:
                 )
         return surface
 
+    def show_banner(self, title: str, subtitle: str, color: theme.Color = theme.ACCENT) -> None:
+        """Announce something big (a quest started or finished) across the top of the screen."""
+        self._banner = _Banner(title, subtitle, color)
+
     def update(self, dt: float) -> None:
         """Advance HUD animations."""
         self._time += dt
+        if self._banner is not None:
+            self._banner.age += dt
+            if self._banner.age >= BANNER_TIME:
+                self._banner = None
 
     def draw(
         self, surface: pygame.Surface, world: World, log: MessageLog, *, show_prompts: bool = True
     ) -> None:
         """Draw the HUD over the world. ``show_prompts`` is False while a menu is open."""
         self._draw_status(surface, world)
+        self._draw_quests(surface, world)
         self._draw_minimap(surface, world)
         self._draw_quick_item(surface, world)
         npc = world.nearest_npc()
         if show_prompts and npc is not None and world.player.is_alive:
             self._draw_prompt(surface, f"Talk to {npc.name}")
         log.draw(surface, self.fonts.small)
+        self._draw_banner(surface)
 
     def _draw_status(self, surface: pygame.Surface, world: World) -> None:
         player = world.player
@@ -192,8 +214,9 @@ class Hud:
         theme.draw_hints(
             surface,
             self.fonts.small,
-            [("I", "Bag"), ("Esc", "Menu")],
-            (surface.get_width() - 160, surface.get_height() - 34),
+            [("I", "Bag"), ("L", "Quests"), ("Esc", "Menu")],
+            (surface.get_width() - 16, surface.get_height() - 34),
+            align_right=True,
         )
 
     def _draw_prompt(self, surface: pygame.Surface, text: str) -> None:
@@ -214,4 +237,73 @@ class Hud:
             (cap.right + 10, rect.centery),
             "midleft",
             shadow=True,
+        )
+
+    def _draw_quests(self, surface: pygame.Surface, world: World) -> None:
+        quests = world.quests
+        tracked = quests.in_progress()[:MAX_TRACKED_QUESTS]
+        if not tracked:
+            return
+        fonts = self.fonts
+        lines: list[tuple[str, pygame.font.Font, theme.Color, int]] = []
+        for quest in tracked:
+            lines.append((quest.name, fonts.small, theme.ACCENT, 0))
+            if quests.state(quest.id) is QuestState.READY:
+                giver = world.data.npcs[quest.giver].name
+                lines.append((f"Return to {giver}", fonts.small, theme.HEAL, 14))
+                continue
+            for p in quests.progress(quest.id):
+                color = theme.HEAL if p.done else theme.TEXT
+                text = f"{p.objective.text}  {p.current}/{p.objective.count}"
+                lines.append((text, fonts.small, color, 14))
+        panel = pygame.Rect(10, 106, 300, 22 + len(lines) * 19)
+        theme.draw_panel(surface, panel, alpha=190)
+        y = panel.top + 11
+        for text, font, color, indent in lines:
+            x = panel.left + 16 + indent
+            if indent:
+                theme.draw_text(surface, "-", font, theme.TEXT_DIM, (x - 11, y))
+            else:
+                marker = markers.quest_marker(ready=False)
+                surface.blit(pygame.transform.scale_by(marker, 1.5), (x - 9, y + 1))
+                x += 4
+            theme.draw_text(surface, text, font, color, (x, y), shadow=True)
+            y += 19
+
+    def _draw_banner(self, surface: pygame.Surface) -> None:
+        banner = self._banner
+        if banner is None:
+            return
+        fade_in = min(1.0, banner.age / 0.25)
+        fade_out = min(1.0, (BANNER_TIME - banner.age) / 0.6)
+        alpha = max(0.0, min(fade_in, fade_out))
+        fonts = self.fonts
+        cx = surface.get_width() // 2
+        top = 120 - round((1 - fade_in) * 16)
+        width = max(fonts.large.size(banner.subtitle)[0], fonts.normal.size(banner.title)[0]) + 120
+        rect = pygame.Rect(0, 0, width, 84)
+        rect.midtop = (cx, top)
+        backing = pygame.Surface(rect.size, pygame.SRCALPHA)
+        theme.draw_panel(backing, backing.get_rect())
+        backing.set_alpha(round(255 * alpha))
+        surface.blit(backing, rect)
+        theme.draw_text(
+            surface,
+            banner.title.upper(),
+            fonts.normal,
+            banner.color,
+            (cx, rect.top + 14),
+            "midtop",
+            shadow=True,
+            alpha=round(255 * alpha),
+        )
+        theme.draw_text(
+            surface,
+            banner.subtitle,
+            fonts.large,
+            theme.TEXT,
+            (cx, rect.top + 40),
+            "midtop",
+            outline=True,
+            alpha=round(255 * alpha),
         )

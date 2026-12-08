@@ -6,6 +6,8 @@ from typing import Literal
 
 import pygame
 
+from rpg.ui.art.markers import coin
+
 Color = tuple[int, int, int]
 
 BACKGROUND: Color = (16, 14, 20)
@@ -154,18 +156,31 @@ def draw_key(
     return rect
 
 
+HINT_GAP = 18
+
+
+def hints_width(font: pygame.font.Font, hints: list[tuple[str, str]]) -> int:
+    """Width in pixels of the row :func:`draw_hints` would draw."""
+    widths = [max(22, font.size(k)[0] + 10) + 6 + font.size(a)[0] for k, a in hints]
+    return sum(widths) + HINT_GAP * (len(hints) - 1)
+
+
 def draw_hints(
     surface: pygame.Surface,
     font: pygame.font.Font,
     hints: list[tuple[str, str]],
     pos: tuple[int, int],
+    *,
+    align_right: bool = False,
 ) -> None:
-    """A row of ``[key] action`` hints starting at ``pos``."""
+    """A row of ``[key] action`` hints starting at ``pos`` (or ending there if ``align_right``)."""
     x, y = pos
+    if align_right:
+        x -= hints_width(font, hints)
     for key, action in hints:
         cap = draw_key(surface, font, key, (x, y))
         text = draw_text(surface, action, font, TEXT_DIM, (cap.right + 6, cap.centery), "midleft")
-        x = text.right + 18
+        x = text.right + HINT_GAP
 
 
 def wrap_text(text: str, font: pygame.font.Font, width: int) -> list[str]:
@@ -189,3 +204,14 @@ def dim_screen(surface: pygame.Surface, alpha: int = 150) -> None:
     shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
     shade.fill((0, 0, 0, alpha))
     surface.blit(shade, (0, 0))
+
+
+def draw_gold(
+    surface: pygame.Surface, font: pygame.font.Font, amount: int, topright: tuple[int, int]
+) -> pygame.Rect:
+    """Draw "<coin> N gold" right-aligned at ``topright``; returns the area used."""
+    label = draw_text(surface, f"{amount} gold", font, TEXT, topright, "topright", shadow=True)
+    icon = pygame.transform.scale_by(coin(), 2)
+    icon_rect = icon.get_rect(midright=(label.left - 8, label.centery))
+    surface.blit(icon, icon_rect)
+    return label.union(icon_rect)

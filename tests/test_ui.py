@@ -11,6 +11,7 @@ import pygame
 import pytest
 
 from rpg.core.geometry import Vec2
+from rpg.data.definitions import QuestState
 from rpg.data.loader import GameData
 from rpg.ui.app import App
 from rpg.ui.camera import Camera
@@ -19,6 +20,7 @@ from rpg.ui.scenes.dialogue import DialogueScene
 from rpg.ui.scenes.game_over import GameOverScene
 from rpg.ui.scenes.gameplay import GameplayScene
 from rpg.ui.scenes.inventory import InventoryScene
+from rpg.ui.scenes.journal import JournalScene
 from rpg.ui.scenes.pause import PauseScene
 from rpg.ui.scenes.title import TitleScene
 
@@ -112,6 +114,45 @@ def test_talk_to_npc(app: App) -> None:
     assert app.ctx.scenes.top is scene
     assert "elder_gift" in scene.world.flags
     assert any("Received" in m for m in scene.messages.texts)
+
+
+def test_accept_quest_through_dialogue_and_view_journal(app: App) -> None:
+    scene = start_new_game(app)
+    guard = next(n for n in scene.world.npcs if n.definition.id == "guard")
+    scene.world.player.position = guard.position + Vec2(20, 0)
+    press(app, pygame.K_e)
+    press(app, pygame.K_RETURN)  # finish typing
+    press(app, pygame.K_1)  # "Need a hand with those wolves?"
+    press(app, pygame.K_RETURN)
+    press(app, pygame.K_1)  # "Consider it done."
+    assert app.ctx.scenes.top is scene
+    assert scene.world.quests.state("wolf_hunt") is QuestState.ACTIVE
+    assert any("Quest accepted" in m for m in scene.messages.texts)
+
+    press(app, pygame.K_l)
+    journal = app.ctx.scenes.top
+    assert isinstance(journal, JournalScene)
+    assert [q.id for q in journal.entries] == ["wolf_hunt"]
+    press(app, pygame.K_l)
+    assert app.ctx.scenes.top is scene
+
+
+def test_empty_journal_and_quest_hand_in_draws(app: App) -> None:
+    scene = start_new_game(app)
+    press(app, pygame.K_l)
+    assert isinstance(app.ctx.scenes.top, JournalScene)
+    press(app, pygame.K_ESCAPE)
+    quests = scene.world.quests
+    for _ in range(2):
+        quests.record_kill("skeleton")
+    quests.start("clear_ruins")
+    quests.start("wolf_hunt")
+    quests.complete("clear_ruins")
+    for _ in range(10):
+        app.tick(FRAME)  # HUD tracker, banner and journal entries all render
+    press(app, pygame.K_l)
+    press(app, pygame.K_DOWN)
+    assert any("Quest complete" in m for m in scene.messages.texts)
 
 
 def test_death_shows_game_over(app: App) -> None:

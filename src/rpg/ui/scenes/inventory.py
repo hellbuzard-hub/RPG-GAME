@@ -113,6 +113,7 @@ class InventoryScene(Scene):
             (panel.left + 26 + GRID_COLUMNS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP, panel.top + 30),
             "topright",
         )
+        theme.draw_gold(surface, fonts.normal, self.player.gold, (panel.right - 26, panel.top + 30))
         grid_top = panel.top + 66
         for i in range(inventory.capacity):
             col, row = i % GRID_COLUMNS, i // GRID_COLUMNS

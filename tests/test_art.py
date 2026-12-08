@@ -75,3 +75,18 @@ def test_all_game_content_has_art(game_data: GameData, bank: SpriteBank) -> None
 def test_flash_is_cached(bank: SpriteBank) -> None:
     assert bank.flash("slime", Facing.DOWN) is bank.flash("slime", Facing.DOWN)
     assert isinstance(bank.flash("slime", Facing.DOWN), pygame.Surface)
+
+
+def test_outlined_glyph_gets_border() -> None:
+    from rpg.ui.art.markers import outlined
+
+    assert outlined(["y"]) == ["ooo", "oyo", "ooo"]
+    assert outlined(["y.y"]) == ["ooooo", "oyoyo", "ooooo"]
+
+
+def test_markers_build() -> None:
+    from rpg.ui.art import markers
+
+    assert markers.quest_marker(ready=True).get_size() == (7, 10)
+    assert markers.quest_marker(ready=False).get_size() == (5, 10)
+    assert markers.coin().get_size() == (9, 9)
