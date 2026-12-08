@@ -126,6 +126,16 @@ class TestWorld:
         assert world.enemies == []
         assert 7 in world.defeated
 
+    def test_kills_count_towards_quests(self, world: World, game_data: GameData) -> None:
+        world.quests.start("wolf_hunt")
+        p = world.player
+        wolf = Enemy.spawn(game_data.enemies["wolf"], p.position + Vec2(0, 30), spawn_id=7)
+        wolf.hp = 1
+        world.enemies.append(wolf)
+        p.facing = Vec2(0, 1)
+        world.update(DT, InputState(attack=True))
+        assert [pr.current for pr in world.quests.progress("wolf_hunt")] == [1]
+
     def test_defeated_enemies_do_not_respawn(self, game_data: GameData, player: Player) -> None:
         map_id = game_data.config.starting_map
         total = len(game_data.maps[map_id].enemies)

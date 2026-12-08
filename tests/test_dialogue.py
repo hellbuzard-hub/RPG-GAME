@@ -1,67 +1,145 @@
 import pytest
 
+from rpg.core.events import EventBus
+from rpg.core.geometry import Vec2
+from rpg.data.definitions import QuestState
 from rpg.data.loader import GameData
+from rpg.entities.player import Player
 from rpg.systems.dialogue import DialogueSession
-from rpg.systems.inventory import Inventory
+from rpg.systems.quests import QuestLog
 
 
 @pytest.fixture
-def inventory(game_data: GameData) -> Inventory:
-    return Inventory(game_data.items, capacity=4)
+def player(game_data: GameData) -> Player:
+    p = Player.create(game_data.classes["knight"], game_data, Vec2())
+    p.inventory.clear()
+    return p
 
 
-def start(game_data: GameData, tree_id: str, flags: set[str], inv: Inventory) -> DialogueSession:
-    return DialogueSession(game_data.dialogues[tree_id], flags, inv, game_data.items)
+@pytest.fixture
+def quests(game_data: GameData, player: Player) -> QuestLog:
+    return QuestLog(game_data.quests, player, EventBus())
 
 
-def choice_texts(session: DialogueSession) -> list[str]:
+def start(
+    game_data: GameData,
+    tree_id: str,
+    flags: set[str],
+    player: Player,
+    quests: QuestLog | None = None,
+) -> DialogueSession:
+    return DialogueSession(
+        game_data.dialogues[tree_id], flags, player.inventory, game_data.items, quests
+    )
+
+
+def texts(session: DialogueSession) -> list[str]:
     return [c.text for c in session.choices()]
 
 
-def test_navigate_to_child_node(game_data: GameData, inventory: Inventory) -> None:
-    session = start(game_data, "elder_intro", set(), inventory)
+def pick(session: DialogueSession, text: str) -> list[str]:
+    return session.choose(texts(session).index(text))
+
+
+def test_navigate_to_child_node(game_data: GameData, player: Player, quests: QuestLog) -> None:
+    session = start(game_data, "elder_intro", set(), player, quests)
     assert session.node.speaker == "Elder Maren"
-    session.choose(0)  # "What happened at the ruins?"
+    pick(session, "What happened at the ruins?")
     assert session.node.id == "ruins"
 
 
-def test_gift_given_once(game_data: GameData, inventory: Inventory) -> None:
+def test_gift_given_once(game_data: GameData, player: Player) -> None:
     flags: set[str] = set()
-    session = start(game_data, "elder_intro", flags, inventory)
-    session.choose(1)  # ask for help
+    session = start(game_data, "elder_intro", flags, player)
+    pick(session, "Do you have anything to help me?")
     messages = session.choose(0)  # thank you
     assert messages == ["Received 2x Health Potion"]
-    assert inventory.count("health_potion") == 2
+    assert player.inventory.count("health_potion") == 2
     assert "elder_gift" in flags
     assert session.is_finished
 
-    again = start(game_data, "elder_intro", flags, inventory)
-    assert "Do you have anything to help me?" not in choice_texts(again)
+    again = start(game_data, "elder_intro", flags, player)
+    assert "Do you have anything to help me?" not in texts(again)
 
 
-def test_gift_withheld_when_inventory_full(game_data: GameData, inventory: Inventory) -> None:
-    inventory.add("iron_sword", inventory.capacity)
+def test_gift_withheld_when_inventory_full(game_data: GameData, player: Player) -> None:
+    player.inventory.add("iron_sword", player.inventory.capacity)
     flags: set[str] = set()
-    session = start(game_data, "herbalist", flags, inventory)
+    session = start(game_data, "herbalist", flags, player)
+    pick(session, "Do you have anything for the road?")
     messages = session.choose(0)
     assert messages[0].startswith("No room for Greater Potion")
     assert "herb_gift" not in flags
     assert session.is_finished
 
 
-def test_all_choices_hidden_falls_back_to_leave(game_data: GameData, inventory: Inventory) -> None:
-    session = start(game_data, "herbalist", {"herb_gift"}, inventory)
-    assert choice_texts(session) == ["Maybe later."]
+def test_node_without_choices_offers_leave(
+    game_data: GameData, player: Player, quests: QuestLog
+) -> None:
+    session = start(game_data, "elder_intro", set(), player, quests)
+    pick(session, "What happened at the ruins?")
+    pick(session, "I'll see it done.")
+    assert texts(session) == ["(Leave)"]
+    session.choose(0)
+    assert session.is_finished
 
 
-def test_invalid_choice(game_data: GameData, inventory: Inventory) -> None:
-    session = start(game_data, "guard_warning", set(), inventory)
+def test_quest_choices_hidden_without_quest_log(game_data: GameData, player: Player) -> None:
+    session = start(game_data, "guard_warning", set(), player)
+    assert texts(session) == ["Understood."]
+
+
+def test_accept_and_hand_in_quest(game_data: GameData, player: Player, quests: QuestLog) -> None:
+    session = start(game_data, "guard_warning", set(), player, quests)
+    assert "The pack won't trouble you again." not in texts(session)
+    pick(session, "Need a hand with those wolves?")
+    pick(session, "Consider it done.")
+    assert session.is_finished
+    assert quests.state("wolf_hunt") is QuestState.ACTIVE
+
+    session = start(game_data, "guard_warning", set(), player, quests)
+    assert texts(session) == ["Understood."]
+
+    for _ in range(3):
+        quests.record_kill("wolf")
+    session = start(game_data, "guard_warning", set(), player, quests)
+    pick(session, "The pack won't trouble you again.")
+    assert session.node.id == "thanks"
+    assert quests.state("wolf_hunt") is QuestState.COMPLETED
+    assert player.gold == game_data.quests["wolf_hunt"].rewards.gold
+
+
+def test_if_quest_shows_reminder_while_active(
+    game_data: GameData, player: Player, quests: QuestLog
+) -> None:
+    quests.start("clear_ruins")
+    session = start(game_data, "elder_intro", set(), player, quests)
+    assert "About the ruins..." in texts(session)
+    assert "What happened at the ruins?" not in texts(session)
+
+
+def test_hand_in_without_room_keeps_quest_ready(
+    game_data: GameData, player: Player, quests: QuestLog
+) -> None:
+    for _ in range(2):
+        quests.record_kill("skeleton")
+    quests.start("clear_ruins")
+    player.inventory.add("chainmail", player.inventory.capacity)
+    session = start(game_data, "elder_intro", set(), player, quests)
+    messages = pick(session, "The Wardens are at rest.")
+    assert messages == ["No room for the reward. Make space and come back."]
+    assert session.is_finished
+    assert quests.state("clear_ruins") is QuestState.READY
+
+
+def test_invalid_choice(game_data: GameData, player: Player) -> None:
+    session = start(game_data, "guard_warning", set(), player)
     with pytest.raises(IndexError):
         session.choose(5)
 
 
-def test_node_after_finish_raises(game_data: GameData, inventory: Inventory) -> None:
-    session = start(game_data, "guard_warning", set(), inventory)
+def test_node_after_finish_raises(game_data: GameData, player: Player) -> None:
+    session = start(game_data, "guard_warning", set(), player)
     session.choose(0)
     with pytest.raises(RuntimeError):
         _ = session.node

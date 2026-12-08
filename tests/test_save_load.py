@@ -7,7 +7,7 @@ import pytest
 from rpg.core.errors import SaveError
 from rpg.core.events import EventBus
 from rpg.core.geometry import Vec2
-from rpg.data.definitions import EquipSlot
+from rpg.data.definitions import EquipSlot, QuestState
 from rpg.data.loader import GameData
 from rpg.entities.player import Player
 from rpg.systems.save_load import (
@@ -69,6 +69,52 @@ def test_round_trip_preserves_progress(world: World, game_data: GameData, tmp_pa
     assert restored.flags == {"elder_gift"}
     assert restored.defeated == {0, 3}
     assert len(restored.enemies) == len(world.enemies) - 2
+
+
+def test_round_trip_preserves_quests(world: World, game_data: GameData, tmp_path: Path) -> None:
+    world.quests.record_kill("wolf")
+    world.quests.start("wolf_hunt")
+    world.quests.start("gel_for_ilsa")
+    world.player.inventory.add("slime_gel", 3)
+    world.quests.complete("gel_for_ilsa")
+
+    path = tmp_path / "save.json"
+    save_game(world, path)
+    restored = load(path, game_data)
+    assert restored.quests.snapshot() == world.quests.snapshot()
+    assert restored.quests.state("wolf_hunt") is QuestState.ACTIVE
+    assert restored.quests.state("gel_for_ilsa") is QuestState.COMPLETED
+
+
+def test_version_1_save_loads_without_quests(
+    world: World, game_data: GameData, tmp_path: Path
+) -> None:
+    path = tmp_path / "save.json"
+    data = snapshot(world)
+    data["version"] = 1
+    del data["quests"]
+    path.write_text(json.dumps(data))
+    restored = load(path, game_data)
+    assert restored.quests.in_progress() == []
+    assert restored.quests.state("clear_ruins") is QuestState.AVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("quests", "message"),
+    [
+        ({"started": ["nope"]}, "Unknown quest 'nope'"),
+        ({"kills": {"wolf": -1}}, "invalid"),
+    ],
+)
+def test_invalid_quest_progress(
+    world: World, game_data: GameData, tmp_path: Path, quests: dict[str, object], message: str
+) -> None:
+    path = tmp_path / "save.json"
+    data = snapshot(world)
+    data["quests"] = quests
+    path.write_text(json.dumps(data))
+    with pytest.raises(SaveError, match=message):
+        load(path, game_data)
 
 
 def test_save_overwrites_atomically(world: World, tmp_path: Path) -> None:

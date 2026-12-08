@@ -23,3 +23,7 @@ class InventoryError(GameError):
 
 class SaveError(GameError):
     """A save file could not be written or read."""
+
+
+class QuestError(GameError):
+    """A quest action isn't possible right now (not finished, no room for rewards, ...)."""

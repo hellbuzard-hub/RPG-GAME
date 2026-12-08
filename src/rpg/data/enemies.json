@@ -5,7 +5,7 @@
     "xp_reward": 8, "size": 20, "color": [90, 200, 120],
     "aggro_radius": 140, "attack_range": 24, "attack_cooldown": 1.2, "knockback_resist": 0.0,
     "loot": [
-      { "item": "slime_gel", "chance": 0.7, "min": 1, "max": 2 },
+      { "item": "slime_gel", "chance": 0.85, "min": 1, "max": 2 },
       { "item": "health_potion", "chance": 0.1 }
     ]
   },

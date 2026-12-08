@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from rpg.core.errors import DataError, InventoryError, SaveError
+from rpg.core.errors import DataError, InventoryError, QuestError, SaveError
 from rpg.core.events import EventBus
 from rpg.core.geometry import Vec2
 from rpg.data.definitions import EquipSlot
@@ -23,9 +23,12 @@ from rpg.data.loader import GameData
 from rpg.data.reader import JsonReader
 from rpg.entities.player import Player
 from rpg.entities.stats import Progression
+from rpg.systems.quests import QuestProgress
 from rpg.world.world import World
 
-SAVE_VERSION = 1
+SAVE_VERSION = 2
+"""Version 2 added quest progress. Version 1 saves still load, with no quests started."""
+SUPPORTED_VERSIONS = frozenset({1, 2})
 SAVE_DIR_ENV = "EMBERFALL_SAVE_DIR"
 
 
@@ -55,7 +58,21 @@ def snapshot(world: World) -> dict[str, Any]:
         },
         "flags": sorted(world.flags),
         "defeated": sorted(world.defeated),
+        "quests": _quests_to_json(world.quests.snapshot()),
     }
+
+
+def _quests_to_json(progress: QuestProgress) -> dict[str, Any]:
+    return {"started": progress.started, "completed": progress.completed, "kills": progress.kills}
+
+
+def _quests_from_json(q: JsonReader) -> QuestProgress:
+    kills = q.obj("kills", {})
+    return QuestProgress(
+        started=[str(i) for i in q.array("started", [])],
+        completed=[str(i) for i in q.array("completed", [])],
+        kills={enemy_id: kills.integer(enemy_id, minimum=0) for enemy_id in kills.fields()},
+    )
 
 
 def save_game(world: World, path: Path) -> None:
@@ -94,13 +111,13 @@ def load_game(path: Path, data: GameData, rng: random.Random, bus: EventBus) -> 
         raise SaveError(f"Save file is unreadable: {exc}") from exc
     try:
         return _restore(JsonReader(raw, "save"), data, rng, bus)
-    except (DataError, InventoryError, KeyError, TypeError, ValueError) as exc:
+    except (DataError, InventoryError, QuestError, KeyError, TypeError, ValueError) as exc:
         raise SaveError(f"Save file is invalid: {exc}") from exc
 
 
 def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus) -> World:
     version = save.integer("version")
-    if version != SAVE_VERSION:
+    if version not in SUPPORTED_VERSIONS:
         raise SaveError(f"Unsupported save version {version} (expected {SAVE_VERSION})")
     map_id = save.string("map_id")
     if map_id not in data.maps:
@@ -143,7 +160,11 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
 
     flags = {str(f) for f in save.array("flags", [])}
     defeated = {int(i) for i in save.array("defeated", [])}
-    world = World(data, player, map_id, rng, bus, flags=flags, defeated=defeated)
+    quests = _quests_from_json(save.obj("quests", {}))
+    for quest_id in (*quests.started, *quests.completed):
+        if quest_id not in data.quests:
+            raise SaveError(f"Unknown quest '{quest_id}'")
+    world = World(data, player, map_id, rng, bus, flags=flags, defeated=defeated, quests=quests)
     if world.tilemap.collides(player.hitbox):
         # The map changed since this save was made; don't leave the player in a wall.
         world.place_player_at_start()

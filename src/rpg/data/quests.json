@@ -1,0 +1,29 @@
+{
+  "clear_ruins": {
+    "name": "The Restless Ruins",
+    "giver": "elder",
+    "summary": "Skeleton Wardens have risen in the old ruins south-east of the village. Elder Maren asks you to put them to rest.",
+    "objectives": [
+      { "kind": "kill", "target": "skeleton", "count": 2, "text": "Defeat the Skeleton Wardens" }
+    ],
+    "rewards": { "xp": 150, "gold": 60, "items": [ { "item": "iron_sword", "quantity": 1 } ] }
+  },
+  "wolf_hunt": {
+    "name": "Thin the Pack",
+    "giver": "guard",
+    "summary": "Wolves from the eastern woods keep taking the village's sheep. Guard Tomas wants the pack dealt with.",
+    "objectives": [
+      { "kind": "kill", "target": "wolf", "count": 3, "text": "Slay wolves in the eastern woods" }
+    ],
+    "rewards": { "xp": 80, "gold": 30, "items": [ { "item": "health_potion", "quantity": 3 } ] }
+  },
+  "gel_for_ilsa": {
+    "name": "Sticky Business",
+    "giver": "herbalist",
+    "summary": "Ilsa needs slime gel to thicken her tonics. Slimes wander the fields west of the river.",
+    "objectives": [
+      { "kind": "collect", "target": "slime_gel", "count": 3, "text": "Gather slime gel" }
+    ],
+    "rewards": { "xp": 40, "gold": 15, "items": [ { "item": "greater_potion", "quantity": 2 } ] }
+  }
+}

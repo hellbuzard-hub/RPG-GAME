@@ -28,7 +28,13 @@ from rpg.data.definitions import (
     LootEntry,
     MapDef,
     NpcDef,
+    ObjectiveKind,
     Placement,
+    QuestCondition,
+    QuestDef,
+    QuestObjective,
+    QuestRewards,
+    QuestState,
     TileDef,
 )
 from rpg.data.reader import JsonReader
@@ -47,6 +53,7 @@ class GameData:
     dialogues: dict[str, DialogueTree]
     tiles: dict[str, TileDef]
     maps: dict[str, MapDef]
+    quests: dict[str, QuestDef]
 
 
 # --- individual parsers ------------------------------------------------------
@@ -181,15 +188,31 @@ def _parse_npc(npc_id: str, r: JsonReader) -> NpcDef:
     return NpcDef(npc_id, r.string("name"), r.string("dialogue"), r.color("color"))
 
 
+def _enum[E: (ObjectiveKind, QuestState)](r: JsonReader, key: str, kind: type[E]) -> E:
+    raw = r.string(key)
+    try:
+        return kind(raw)
+    except ValueError as exc:
+        allowed = ", ".join(member.value for member in kind)
+        raise DataError(r.source, f"field '{key}' must be one of {allowed}, not '{raw}'") from exc
+
+
 def _parse_choice(raw: Any, source: str) -> DialogueChoice:
     r = JsonReader(raw, source)
     give = _parse_stack(raw["give_item"], f"{source}.give_item") if r.has("give_item") else None
+    condition = None
+    if r.has("if_quest"):
+        c = r.obj("if_quest")
+        condition = QuestCondition(c.string("quest"), _enum(c, "state", QuestState))
     return DialogueChoice(
         text=r.string("text"),
         next_node=r.opt_string("next"),
         give_item=give,
         set_flag=r.opt_string("set_flag"),
         hide_if_flag=r.opt_string("hide_if_flag"),
+        start_quest=r.opt_string("start_quest"),
+        complete_quest=r.opt_string("complete_quest"),
+        if_quest=condition,
     )
 
 
@@ -216,6 +239,38 @@ def _parse_dialogue(dialogue_id: str, r: JsonReader) -> DialogueTree:
                     f"choice leads to unknown node '{choice.next_node}'",
                 )
     return tree
+
+
+def _parse_quest(quest_id: str, r: JsonReader) -> QuestDef:
+    objectives = []
+    for i, raw in enumerate(r.array("objectives")):
+        o = JsonReader(raw, f"{r.source}.objectives[{i}]")
+        objectives.append(
+            QuestObjective(
+                kind=_enum(o, "kind", ObjectiveKind),
+                target=o.string("target"),
+                count=o.integer("count", 1, minimum=1),
+                text=o.string("text"),
+            )
+        )
+    if not objectives:
+        raise DataError(r.source, "a quest needs at least one objective")
+    rewards = r.obj("rewards", {})
+    return QuestDef(
+        id=quest_id,
+        name=r.string("name"),
+        giver=r.string("giver"),
+        summary=r.string("summary"),
+        objectives=tuple(objectives),
+        rewards=QuestRewards(
+            xp=rewards.integer("xp", 0, minimum=0),
+            gold=rewards.integer("gold", 0, minimum=0),
+            items=tuple(
+                _parse_stack(s, f"{rewards.source}.items[{i}]")
+                for i, s in enumerate(rewards.array("items", []))
+            ),
+        ),
+    )
 
 
 def _parse_tile(symbol: str, r: JsonReader) -> TileDef:
@@ -288,14 +343,48 @@ def _check_refs(data: GameData) -> None:
         need(data.dialogues, n.dialogue_id, f"npcs.json.{n.id}", "dialogue")
     for d in data.dialogues.values():
         for node in d.nodes.values():
+            where = f"dialogue.json.{d.id}.nodes.{node.id}"
             for choice in node.choices:
                 if choice.give_item:
-                    need(data.items, choice.give_item.item_id, f"dialogue.json.{d.id}", "item")
+                    need(data.items, choice.give_item.item_id, where, "item")
+                for quest_id in (choice.start_quest, choice.complete_quest):
+                    if quest_id is not None:
+                        need(data.quests, quest_id, where, "quest")
+                if choice.if_quest:
+                    need(data.quests, choice.if_quest.quest_id, where, "quest")
+    _check_quests(data)
     for m in data.maps.values():
         for p in m.enemies:
             need(data.enemies, p.def_id, f"maps.json.{m.id}", "enemy")
         for p in m.npcs:
             need(data.npcs, p.def_id, f"maps.json.{m.id}", "npc")
+
+
+def _check_quests(data: GameData) -> None:
+    placed: dict[str, int] = {}
+    for m in data.maps.values():
+        for p in m.enemies:
+            placed[p.def_id] = placed.get(p.def_id, 0) + 1
+    for q in data.quests.values():
+        where = f"quests.json.{q.id}"
+        if q.giver not in data.npcs:
+            raise DataError(where, f"unknown giver npc '{q.giver}'")
+        for stack in q.rewards.items:
+            if stack.item_id not in data.items:
+                raise DataError(where, f"unknown reward item '{stack.item_id}'")
+        for o in q.objectives:
+            if o.kind is ObjectiveKind.COLLECT and o.target not in data.items:
+                raise DataError(where, f"unknown item '{o.target}'")
+            if o.kind is ObjectiveKind.KILL:
+                if o.target not in data.enemies:
+                    raise DataError(where, f"unknown enemy '{o.target}'")
+                # Enemies don't respawn, so asking for more than exist would be impossible.
+                if o.count > placed.get(o.target, 0):
+                    raise DataError(
+                        where,
+                        f"asks for {o.count} '{o.target}' but only "
+                        f"{placed.get(o.target, 0)} are placed on the maps",
+                    )
 
 
 # --- public API --------------------------------------------------------------
@@ -340,6 +429,7 @@ def load_game_data(directory: Path | None = None) -> GameData:
         },
         tiles=tiles,
         maps={k: _parse_map(k, r, tiles) for k, r in _read_json(directory, "maps.json").items()},
+        quests={k: _parse_quest(k, r) for k, r in _read_json(directory, "quests.json").items()},
     )
     if not data.classes:
         raise DataError("classes.json", "at least one class is required")

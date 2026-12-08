@@ -6,15 +6,32 @@
         "speaker": "Elder Maren",
         "text": "Ah, a new face in Emberfall. The vale has grown dangerous since the old ruins woke.",
         "choices": [
-          { "text": "What happened at the ruins?", "next": "ruins" },
+          { "text": "What happened at the ruins?", "next": "ruins", "if_quest": { "quest": "clear_ruins", "state": "available" } },
+          { "text": "About the ruins...", "next": "ruins_reminder", "if_quest": { "quest": "clear_ruins", "state": "active" } },
+          { "text": "The Wardens are at rest.", "next": "ruins_done", "complete_quest": "clear_ruins" },
           { "text": "Do you have anything to help me?", "next": "gift", "hide_if_flag": "elder_gift" },
           { "text": "Farewell." }
         ]
       },
       "ruins": {
         "speaker": "Elder Maren",
-        "text": "Skeletons walk the stones to the south-east. Clear them, and the vale may know peace.",
-        "choices": [ { "text": "I'll see what I can do.", "set_flag": "quest_ruins" } ]
+        "text": "Skeleton Wardens walk the stones to the south-east, as they did before the vale was settled. Put them to rest, and Emberfall will not forget it.",
+        "choices": [
+          { "text": "I'll see it done.", "next": "accepted", "start_quest": "clear_ruins" },
+          { "text": "Not yet." }
+        ]
+      },
+      "accepted": {
+        "speaker": "Elder Maren",
+        "text": "Cross the southern bridge and follow the road east. And take care: the dead strike slowly, but they strike hard."
+      },
+      "ruins_reminder": {
+        "speaker": "Elder Maren",
+        "text": "The Wardens still walk. Watch for the moment they raise their blades, and step away."
+      },
+      "ruins_done": {
+        "speaker": "Elder Maren",
+        "text": "The ruins are quiet? Then the vale owes you a debt. This blade was my son's. It deserves a hand that will use it."
       },
       "gift": {
         "speaker": "Elder Maren",
@@ -31,7 +48,23 @@
       "warn": {
         "speaker": "Guard Tomas",
         "text": "Wolves in the eastern woods, goblins on the road. Keep your blade drawn.",
-        "choices": [ { "text": "Understood." } ]
+        "choices": [
+          { "text": "Need a hand with those wolves?", "next": "offer", "if_quest": { "quest": "wolf_hunt", "state": "available" } },
+          { "text": "The pack won't trouble you again.", "next": "thanks", "complete_quest": "wolf_hunt" },
+          { "text": "Understood." }
+        ]
+      },
+      "offer": {
+        "speaker": "Guard Tomas",
+        "text": "Three of them, bold as you like, taking sheep in daylight. Thin the pack and the garrison will pay you for it.",
+        "choices": [
+          { "text": "Consider it done.", "start_quest": "wolf_hunt" },
+          { "text": "Another time." }
+        ]
+      },
+      "thanks": {
+        "speaker": "Guard Tomas",
+        "text": "Ha! I'll sleep tonight. Here, the garrison's thanks, and a few draughts from our stores."
       }
     }
   },
@@ -40,10 +73,31 @@
     "nodes": {
       "hello": {
         "speaker": "Ilsa",
-        "text": "Bring me slime gel and I'll keep brewing. For now, a sample for a brave traveller.",
+        "text": "Welcome, traveller. Mind the jars; half of them bite.",
         "choices": [
-          { "text": "I'll take it.", "give_item": { "item": "greater_potion", "quantity": 1 }, "set_flag": "herb_gift", "hide_if_flag": "herb_gift" },
+          { "text": "Anything I can help with?", "next": "request", "if_quest": { "quest": "gel_for_ilsa", "state": "available" } },
+          { "text": "I've brought your slime gel.", "next": "thanks", "complete_quest": "gel_for_ilsa" },
+          { "text": "Do you have anything for the road?", "next": "sample", "hide_if_flag": "herb_gift" },
           { "text": "Maybe later." }
+        ]
+      },
+      "request": {
+        "speaker": "Ilsa",
+        "text": "Slime gel thickens my tonics. Bring me three dollops from the slimes in the western fields and I'll make it worth your while.",
+        "choices": [
+          { "text": "I'll find some.", "start_quest": "gel_for_ilsa" },
+          { "text": "Not right now." }
+        ]
+      },
+      "thanks": {
+        "speaker": "Ilsa",
+        "text": "Lovely and wobbly. Here, two of my best. Don't drink them both at once."
+      },
+      "sample": {
+        "speaker": "Ilsa",
+        "text": "A sample for a brave traveller. Come back if you like it.",
+        "choices": [
+          { "text": "I'll take it.", "give_item": { "item": "greater_potion", "quantity": 1 }, "set_flag": "herb_gift" }
         ]
       }
     }

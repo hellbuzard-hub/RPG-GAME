@@ -141,3 +141,54 @@ def test_knockback_resist_out_of_range(data_copy: Path) -> None:
     mutate(data_copy, "enemies.json", lambda d: d["wolf"].update(knockback_resist=1.5))
     with pytest.raises(DataError, match="'knockback_resist' must be between 0 and 1"):
         load_game_data(data_copy)
+
+
+def test_bundled_quests_load() -> None:
+    data = load_game_data()
+    assert {"clear_ruins", "wolf_hunt", "gel_for_ilsa"} <= data.quests.keys()
+
+
+def test_impossible_kill_quest_rejected(data_copy: Path) -> None:
+    mutate(data_copy, "quests.json", lambda d: d["wolf_hunt"]["objectives"][0].update(count=9))
+    with pytest.raises(DataError, match="only 3 are placed"):
+        load_game_data(data_copy)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda q: q.update(giver="ghost"), "unknown giver npc 'ghost'"),
+        (lambda q: q["objectives"][0].update(target="dragon"), "unknown enemy 'dragon'"),
+        (lambda q: q["objectives"][0].update(kind="escort"), "must be one of kill, collect"),
+        (lambda q: q.update(objectives=[]), "at least one objective"),
+        (lambda q: q["rewards"]["items"].append({"item": "ghost"}), "unknown reward item"),
+    ],
+)
+def test_invalid_quest(data_copy: Path, change: Callable[[Any], None], message: str) -> None:
+    mutate(data_copy, "quests.json", lambda d: change(d["wolf_hunt"]))
+    with pytest.raises(DataError, match=message):
+        load_game_data(data_copy)
+
+
+def test_dialogue_unknown_quest(data_copy: Path) -> None:
+    mutate(
+        data_copy,
+        "dialogue.json",
+        lambda d: d["guard_warning"]["nodes"]["warn"]["choices"][0].update(
+            if_quest={"quest": "nope", "state": "active"}
+        ),
+    )
+    with pytest.raises(DataError, match="unknown quest 'nope'"):
+        load_game_data(data_copy)
+
+
+def test_dialogue_bad_quest_state(data_copy: Path) -> None:
+    mutate(
+        data_copy,
+        "dialogue.json",
+        lambda d: d["guard_warning"]["nodes"]["warn"]["choices"][0]["if_quest"].update(
+            state="halfway"
+        ),
+    )
+    with pytest.raises(DataError, match="must be one of available, active, ready, completed"):
+        load_game_data(data_copy)

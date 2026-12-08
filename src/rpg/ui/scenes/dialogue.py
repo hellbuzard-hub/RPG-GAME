@@ -33,7 +33,9 @@ class DialogueScene(Scene):
         """Open a conversation with ``npc``; ``notify`` receives reward messages."""
         super().__init__(ctx)
         tree = ctx.data.dialogues[npc.definition.dialogue_id]
-        self._session = DialogueSession(tree, world.flags, world.player.inventory, ctx.data.items)
+        self._session = DialogueSession(
+            tree, world.flags, world.player.inventory, ctx.data.items, world.quests
+        )
         self._npc = npc
         self._notify = notify
         self._menu = self._build_menu()

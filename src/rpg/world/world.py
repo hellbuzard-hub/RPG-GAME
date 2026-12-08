@@ -13,13 +13,14 @@ from rpg.entities.player import Player
 from rpg.systems.ai import EnemyAI
 from rpg.systems.combat import CombatSystem
 from rpg.systems.movement import move_and_collide
+from rpg.systems.quests import QuestLog, QuestProgress
 from rpg.world.tilemap import TileMap
 
 
 class World:
     """Owns everything on the current map and advances it in fixed steps.
 
-    Events published (in addition to the combat system's):
+    Events published (in addition to the combat system's and quest log's):
         ``item_picked_up`` (item_id, quantity), ``inventory_full`` (item_id).
     """
 
@@ -33,6 +34,7 @@ class World:
         *,
         flags: set[str] | None = None,
         defeated: set[int] | None = None,
+        quests: QuestProgress | None = None,
     ) -> None:
         """Create the world and spawn the map's NPCs and surviving enemies.
 
@@ -44,6 +46,7 @@ class World:
             bus: Event bus for gameplay events.
             flags: Story flags already set (from a save).
             defeated: Placement indices of enemies already killed on this map.
+            quests: Quest progress already made (from a save).
         """
         self.data = data
         self.player = player
@@ -53,6 +56,7 @@ class World:
         self.defeated: set[int] = set(defeated or ())
         self.combat = CombatSystem(data.config, rng, bus)
         self.ai = EnemyAI(rng)
+        self.quests = QuestLog(data.quests, player, bus, quests)
 
         map_def = data.maps[map_id]
         self.tilemap = TileMap(map_def, data.tiles, data.config.tile_size)
@@ -88,9 +92,12 @@ class World:
             for hit in self.combat.player_attack(player, self.enemies):
                 if hit.killed and isinstance(hit.target, Enemy):
                     self.defeated.add(hit.target.spawn_id)
+                    self.quests.record_kill(hit.target.definition.id)
                     self.pickups.extend(self.combat.drop_loot(hit.target))
         self._update_enemies(dt)
         self._collect_pickups()
+        # Collect objectives depend on the inventory, which can change many ways.
+        self.quests.refresh()
         player.tick_timers(dt)
 
     def _move_player(self, dt: float, inputs: InputState) -> None:

@@ -78,6 +78,10 @@ class JsonReader:
         for key, value in self._data.items():
             yield key, JsonReader(value, f"{self.source}.{key}")
 
+    def fields(self) -> list[str]:
+        """The object's keys, in order."""
+        return list(self._data)
+
     def has(self, key: str) -> bool:
         """Return True if the object contains ``key``."""
         return key in self._data

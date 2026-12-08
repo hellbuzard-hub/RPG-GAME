@@ -117,6 +117,27 @@ class NpcDef:
     color: Color
 
 
+class QuestState(StrEnum):
+    """Where a quest stands for the player.
+
+    ``ACTIVE`` means accepted but not finished; ``READY`` means every objective
+    is met and the quest can be handed in to its giver.
+    """
+
+    AVAILABLE = "available"
+    ACTIVE = "active"
+    READY = "ready"
+    COMPLETED = "completed"
+
+
+@dataclass(frozen=True, slots=True)
+class QuestCondition:
+    """A dialogue choice is only shown while a quest is in ``state``."""
+
+    quest_id: str
+    state: QuestState
+
+
 @dataclass(frozen=True, slots=True)
 class DialogueChoice:
     """A player response in a dialogue.
@@ -127,6 +148,9 @@ class DialogueChoice:
         give_item: Optional item awarded when chosen.
         set_flag: Optional story flag set when chosen.
         hide_if_flag: Hide this choice once the named flag is set (for one-off rewards).
+        start_quest: Quest accepted when chosen; the choice only shows while it is available.
+        complete_quest: Quest handed in when chosen; the choice only shows while it is ready.
+        if_quest: Only show this choice while a quest is in a given state.
     """
 
     text: str
@@ -134,6 +158,9 @@ class DialogueChoice:
     give_item: ItemStack | None = None
     set_flag: str | None = None
     hide_if_flag: str | None = None
+    start_quest: str | None = None
+    complete_quest: str | None = None
+    if_quest: QuestCondition | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +180,46 @@ class DialogueTree:
     id: str
     start: str
     nodes: dict[str, DialogueNode]
+
+
+class ObjectiveKind(StrEnum):
+    """What a quest objective asks for."""
+
+    KILL = "kill"
+    """Defeat ``count`` enemies with id ``target``, counted from the start of the game."""
+    COLLECT = "collect"
+    """Carry ``count`` of item ``target``; they are handed over on completion."""
+
+
+@dataclass(frozen=True, slots=True)
+class QuestObjective:
+    """One requirement of a quest."""
+
+    kind: ObjectiveKind
+    target: str
+    count: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class QuestRewards:
+    """What the giver hands over when a quest is completed."""
+
+    xp: int = 0
+    gold: int = 0
+    items: tuple[ItemStack, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class QuestDef:
+    """Template for a quest, given and handed in at one NPC."""
+
+    id: str
+    name: str
+    giver: str
+    summary: str
+    objectives: tuple[QuestObjective, ...]
+    rewards: QuestRewards = field(default_factory=QuestRewards)
 
 
 @dataclass(frozen=True, slots=True)
