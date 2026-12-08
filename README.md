@@ -33,7 +33,17 @@ no image files.
   growth, and a full heal on level-up.
 - **Inventory and equipment**: 16 stacking slots, weapons and armor with stat
   bonuses (including trade-offs such as heavy armor slowing you down),
-  potions, and loot drops.
+  potions, and loot drops. Item details compare each stat with what you have
+  equipped.
+- **Randomly generated gear**: weapons and armor rolled from 10 base types
+  and 13 affixes in five rarities: Common, Uncommon, Rare, Epic and Legendary.
+  For example, *Keen Longsword of the Bear*. Legendary items get names of their
+  own, such as *Dawnveil*. Stats scale with item level, and rarity shows as
+  colour on names, slot frames and icons. Good drops glow on the ground.
+- **Gold and a shop**: enemies drop gold and sometimes random gear (the
+  Skeleton Wardens usually do). Bram the Merchant sells potions and staple
+  gear alongside random stock that restocks when you level up, or sooner if
+  you pay. He buys anything you carry, and you can buy back what you sold.
 - **Quests**: three villagers have jobs for you, with kill and gather
   objectives and rewards of gold, XP and gear. Givers show a **!** (quest
   available) or **?** (ready to hand in) over their heads. The HUD tracks
@@ -41,8 +51,8 @@ no image files.
 - **Branching dialogue**: NPCs with choices, item rewards, story flags and
   quests. One-time rewards can't be claimed twice.
 - **Save/load**: versioned JSON saves, written atomically, checked on load.
-  Defeated enemies stay defeated, and quest progress is kept. Older saves are
-  upgraded when loaded.
+  Defeated enemies stay defeated, and quest progress, generated items and shop
+  stock are all kept. Older saves are upgraded when loaded.
 - **Data-driven content**: every item, class, enemy, NPC, line of dialogue,
   tile and map lives in JSON and is checked at startup.
 
@@ -83,6 +93,9 @@ change the folder.
 | Pause menu (save, load, quit) | `Esc` |
 | Quick save / quick load | `F5` / `F9` |
 
+In the shop: `Up`/`Down` to choose, `Left`/`Right` to switch between Buy,
+Sell and Buyback, `Enter` to trade, and `R` to pay for fresh stock.
+
 In menus: arrows or `W`/`S` to move, `Enter`/`Space`/`E` to confirm, and number
 keys `1`–`9` to pick an option directly. In the inventory, `Enter` uses or
 equips the selected item, `Z` unequips your weapon and `X` your armor.
@@ -115,10 +128,13 @@ equips the selected item, `Z` unequips your weapon and `X` your armor.
 │   │   └── npc.py            #   Npc and Pickup (dropped items)
 │   ├── systems/              # rules that act on entities
 │   │   ├── damage.py         #   pure damage formula
-│   │   ├── combat.py         #   hit detection, kills, XP, loot
+│   │   ├── combat.py         #   hit detection, kills, XP
 │   │   ├── ai.py             #   enemy state machine
 │   │   ├── movement.py       #   tile collision with wall sliding
 │   │   ├── inventory.py      #   Inventory (stacking) and Equipment
+│   │   ├── itemgen.py        #   random gear: rarity, base, affixes, stats
+│   │   ├── loot.py           #   enemy drops: loot tables, gold, random gear
+│   │   ├── shop.py           #   buying, selling, buyback, restocking
 │   │   ├── item_use.py       #   use / equip / unequip
 │   │   ├── dialogue.py       #   DialogueSession
 │   │   ├── quests.py         #   QuestLog: progress, hand-in, rewards
@@ -185,6 +201,11 @@ check the outcome.
 - **Templates vs instances.** `data/definitions.py` holds immutable templates
   (`EnemyDef`). `entities/` holds mutable instances built from them
   (`Enemy.spawn(definition, position)`).
+- **Generated items are ordinary items.** The generator returns a normal
+  `ItemDef` with a unique `gen-...` id, so the inventory, equipment, shops and
+  combat handle it like any other item. Saves refer to content items by id and
+  write generated items out in full, so a saved sword keeps its exact stats
+  even if the generation tables change later.
 - **Errors are typed and caught at the edges.** Expected failures raise a
   `GameError` subclass. Bad content fails at startup with
   `enemies.json.slime: missing required field 'xp_reward'`. A bad save raises
@@ -231,6 +252,17 @@ All content is JSON in `src/rpg/data/`. After editing, run
 - **New item**: add an entry to `items.json` with `kind` set to `consumable`,
   `weapon`, `armor` or `material`. Equipment takes a `bonus` stat block, and
   bonuses may be negative.
+- **Random gear**: `itemgen.json` holds the rarity tiers (odds, affix count,
+  stat and value multipliers), the base types and the affixes. Each stat roll
+  is `[low, high]` plus `per_level` for every item level above 1, so a new
+  affix is a single line. A base's `icon` must exist in `ui/art/items.py`, and
+  `tests/test_art.py` checks that it does.
+- **Drops**: give an enemy `"gold": [min, max]` and
+  `"gear": {"chance": 0.25, "level": 2, "luck": 0.5}`. Luck makes better
+  rarities more likely.
+- **Shops**: define them in `shops.json` (staple `stock`, number of
+  `random_items`, `luck`, `buy_markup`, `sell_rate`, `reroll_cost` per player
+  level) and open one from dialogue with `"open_shop": "<shop id>"`.
 - **New enemy**: add it to `enemies.json` (stats, AI radii, `knockback_resist`,
   `loot` table), then place it in `maps.json` with `{"id": "...", "at": [col, row]}`.
 - **New NPC**: add it to `npcs.json`, pointing at a dialogue tree in
@@ -251,7 +283,7 @@ All content is JSON in `src/rpg/data/`. After editing, run
 ## Development
 
 ```bash
-pytest                    # 205 tests: logic, data, save/load, art coverage, headless UI
+pytest                    # 256 tests: logic, data, save/load, art coverage, headless UI
 ruff check . && ruff format --check .
 mypy                      # strict, covering src and tests
 ```
@@ -271,7 +303,8 @@ Conventions:
 
 - Ranged attacks and projectiles
 - Multiple maps connected by exits
-- A shop for spending gold (selling slime gel, pelts and bone shards)
+- Crafting with slime gel, pelts and bone shards
+- Unique legendary effects (lifesteal, burning hits) beyond plain stats
 - Repeatable quests and quest chains (`requires` another quest)
 - Sound effects and music
 - Day/night cycle using the existing vignette and glow helpers
