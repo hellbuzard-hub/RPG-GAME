@@ -34,10 +34,15 @@ no image files.
 - **Inventory and equipment**: 16 stacking slots, weapons and armor with stat
   bonuses (including trade-offs such as heavy armor slowing you down),
   potions, and loot drops.
-- **Branching dialogue**: NPCs with choices, item rewards and story flags.
-  One-time rewards can't be claimed twice.
+- **Quests**: three villagers have jobs for you, with kill and gather
+  objectives and rewards of gold, XP and gear. Givers show a **!** (quest
+  available) or **?** (ready to hand in) over their heads. The HUD tracks
+  progress, and the journal (`L`) has the details.
+- **Branching dialogue**: NPCs with choices, item rewards, story flags and
+  quests. One-time rewards can't be claimed twice.
 - **Save/load**: versioned JSON saves, written atomically, checked on load.
-  Defeated enemies stay defeated.
+  Defeated enemies stay defeated, and quest progress is kept. Older saves are
+  upgraded when loaded.
 - **Data-driven content**: every item, class, enemy, NPC, line of dialogue,
   tile and map lives in JSON and is checked at startup.
 
@@ -74,6 +79,7 @@ change the folder.
 | Talk to a nearby NPC | `E` |
 | Drink a potion | `1` / `Q` |
 | Inventory | `I` / `Tab` |
+| Quest journal | `L` |
 | Pause menu (save, load, quit) | `Esc` |
 | Quick save / quick load | `F5` / `F9` |
 
@@ -115,6 +121,7 @@ equips the selected item, `Z` unequips your weapon and `X` your armor.
 │   │   ├── inventory.py      #   Inventory (stacking) and Equipment
 │   │   ├── item_use.py       #   use / equip / unequip
 │   │   ├── dialogue.py       #   DialogueSession
+│   │   ├── quests.py         #   QuestLog: progress, hand-in, rewards
 │   │   └── save_load.py      #   versioned, atomic saves
 │   ├── world/
 │   │   ├── tilemap.py        #   map grid and collision queries
@@ -227,8 +234,16 @@ All content is JSON in `src/rpg/data/`. After editing, run
 - **New enemy**: add it to `enemies.json` (stats, AI radii, `knockback_resist`,
   `loot` table), then place it in `maps.json` with `{"id": "...", "at": [col, row]}`.
 - **New NPC**: add it to `npcs.json`, pointing at a dialogue tree in
-  `dialogue.json`. Choices can use `next`, `give_item`, `set_flag` and
-  `hide_if_flag`.
+  `dialogue.json`. Choices can use `next`, `give_item`, `set_flag`,
+  `hide_if_flag`, `start_quest`, `complete_quest` and
+  `if_quest: {"quest": ..., "state": "available" | "active" | "ready" | "completed"}`.
+- **New quest**: add it to `quests.json` with a `giver` NPC, one or more
+  objectives (`kill` an enemy id or `collect` an item id, with a `count`) and
+  `rewards` (`xp`, `gold`, `items`). Then give the giver two dialogue choices:
+  one with `start_quest` and one with `complete_quest`. Each choice appears
+  only when it applies. Kills count from the start of the game, because enemies
+  don't respawn, and the loader rejects any kill objective that asks for more
+  enemies than the maps contain. Collected items are handed over on completion.
 - **Map edits**: maps are rows of tile symbols defined in `tiles.json`. The
   loader rejects rows of different lengths, unknown symbols, and anything
   placed on a solid tile or outside the map.
@@ -236,7 +251,7 @@ All content is JSON in `src/rpg/data/`. After editing, run
 ## Development
 
 ```bash
-pytest                    # 162 tests: logic, data, save/load, art coverage, headless UI
+pytest                    # 205 tests: logic, data, save/load, art coverage, headless UI
 ruff check . && ruff format --check .
 mypy                      # strict, covering src and tests
 ```
@@ -257,6 +272,6 @@ Conventions:
 - Ranged attacks and projectiles
 - Multiple maps connected by exits
 - A shop for spending gold (selling slime gel, pelts and bone shards)
-- Quest tracking built on story flags
+- Repeatable quests and quest chains (`requires` another quest)
 - Sound effects and music
 - Day/night cycle using the existing vignette and glow helpers
