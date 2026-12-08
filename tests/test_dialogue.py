@@ -143,3 +143,11 @@ def test_node_after_finish_raises(game_data: GameData, player: Player) -> None:
     session.choose(0)
     with pytest.raises(RuntimeError):
         _ = session.node
+
+
+def test_open_shop_ends_conversation(game_data: GameData, player: Player) -> None:
+    session = start(game_data, "merchant", set(), player)
+    assert session.requested_shop is None
+    pick(session, "Show me your wares.")
+    assert session.requested_shop == "merchant"
+    assert session.is_finished

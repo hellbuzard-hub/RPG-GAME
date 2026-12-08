@@ -101,5 +101,27 @@
         ]
       }
     }
+  },
+  "merchant": {
+    "start": "hello",
+    "nodes": {
+      "hello": {
+        "speaker": "Bram",
+        "text": "Coin for steel, steel for coin! Every blade on my table is one of a kind, and I buy whatever you drag out of the wilds.",
+        "choices": [
+          { "text": "Show me your wares.", "open_shop": "merchant" },
+          { "text": "Where does your stock come from?", "next": "stock" },
+          { "text": "Farewell." }
+        ]
+      },
+      "stock": {
+        "speaker": "Bram",
+        "text": "Caravans, ruins, the odd brave soul who didn't come back. Grow stronger and I'll bring out better goods. Or pay me and I'll dig through the back.",
+        "choices": [
+          { "text": "Let's trade.", "open_shop": "merchant" },
+          { "text": "Farewell." }
+        ]
+      }
+    }
   }
 }

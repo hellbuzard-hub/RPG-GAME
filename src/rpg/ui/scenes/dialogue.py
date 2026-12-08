@@ -13,6 +13,7 @@ from rpg.ui import theme
 from rpg.ui.art.sprites import Facing
 from rpg.ui.context import AppContext
 from rpg.ui.scene import Scene
+from rpg.ui.scenes.shop import ShopScene
 from rpg.ui.widgets import CONFIRM_KEYS, Menu
 from rpg.world.world import World
 
@@ -37,6 +38,7 @@ class DialogueScene(Scene):
             tree, world.flags, world.player.inventory, ctx.data.items, world.quests
         )
         self._npc = npc
+        self._world = world
         self._notify = notify
         self._menu = self._build_menu()
         self._revealed = 0.0
@@ -64,7 +66,10 @@ class DialogueScene(Scene):
             return
         for message in self._session.choose(choice):
             self._notify(message)
-        if self._session.is_finished:
+        if self._session.requested_shop is not None:
+            self.ctx.scenes.pop()
+            self.ctx.scenes.push(ShopScene(self.ctx, self._world, self._session.requested_shop))
+        elif self._session.is_finished:
             self.ctx.scenes.pop()
         else:
             self._menu = self._build_menu()

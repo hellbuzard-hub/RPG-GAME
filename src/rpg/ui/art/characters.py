@@ -218,6 +218,21 @@ HUMANOIDS: dict[str, HumanoidStyle] = {
             L=(168, 142, 58),
         )
     ),
+    "merchant": HumanoidStyle(
+        _palette(
+            **_SKIN,
+            h=(58, 120, 108),
+            H=(38, 84, 76),
+            c=(150, 92, 52),
+            C=(108, 64, 36),
+            b=(226, 186, 76),
+            l=(92, 70, 56),
+            L=(66, 50, 40),
+            x=(120, 76, 50),
+        ),
+        extras_front=BEARD[6:],
+        extras_side=BEARD_SIDE[3:],
+    ),
     # --- enemies ---
     "goblin": HumanoidStyle(
         _palette(

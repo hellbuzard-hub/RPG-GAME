@@ -1,0 +1,11 @@
+{
+  "merchant": {
+    "name": "Bram's Trading Post",
+    "stock": ["health_potion", "greater_potion", "leather_armor", "twin_daggers", "iron_sword", "chainmail"],
+    "random_items": 6,
+    "luck": 0.3,
+    "buy_markup": 1.25,
+    "sell_rate": 0.4,
+    "reroll_cost": 10
+  }
+}

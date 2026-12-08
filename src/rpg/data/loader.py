@@ -43,6 +43,7 @@ from rpg.data.definitions import (
     QuestState,
     Rarity,
     RarityDef,
+    ShopDef,
     StatRoll,
     TileDef,
 )
@@ -64,6 +65,7 @@ class GameData:
     maps: dict[str, MapDef]
     quests: dict[str, QuestDef]
     itemgen: ItemGenTables
+    shops: dict[str, ShopDef]
 
 
 # --- individual parsers ------------------------------------------------------
@@ -247,6 +249,7 @@ def _parse_choice(raw: Any, source: str) -> DialogueChoice:
         start_quest=r.opt_string("start_quest"),
         complete_quest=r.opt_string("complete_quest"),
         if_quest=condition,
+        open_shop=r.opt_string("open_shop"),
     )
 
 
@@ -393,6 +396,19 @@ def _parse_itemgen(r: JsonReader) -> ItemGenTables:
     return ItemGenTables(rarities, bases, affixes, first, second)
 
 
+def _parse_shop(shop_id: str, r: JsonReader) -> ShopDef:
+    return ShopDef(
+        id=shop_id,
+        name=r.string("name"),
+        stock=tuple(str(i) for i in r.array("stock", [])),
+        random_items=r.integer("random_items", 0, minimum=0),
+        luck=r.number("luck", 0.0, minimum=0.0),
+        buy_markup=r.number("buy_markup", 1.0, minimum=0.0),
+        sell_rate=_fraction(r, "sell_rate", 0.4),
+        reroll_cost=r.integer("reroll_cost", 0, minimum=0),
+    )
+
+
 def _parse_tile(symbol: str, r: JsonReader) -> TileDef:
     if len(symbol) != 1:
         raise DataError(r.source, "tile symbols must be a single character")
@@ -472,6 +488,11 @@ def _check_refs(data: GameData) -> None:
                         need(data.quests, quest_id, where, "quest")
                 if choice.if_quest:
                     need(data.quests, choice.if_quest.quest_id, where, "quest")
+                if choice.open_shop is not None:
+                    need(data.shops, choice.open_shop, where, "shop")
+    for shop in data.shops.values():
+        for item_id in shop.stock:
+            need(data.items, item_id, f"shops.json.{shop.id}", "item")
     _check_quests(data)
     for m in data.maps.values():
         for p in m.enemies:
@@ -551,6 +572,7 @@ def load_game_data(directory: Path | None = None) -> GameData:
         maps={k: _parse_map(k, r, tiles) for k, r in _read_json(directory, "maps.json").items()},
         quests={k: _parse_quest(k, r) for k, r in _read_json(directory, "quests.json").items()},
         itemgen=_parse_itemgen(_read_json(directory, "itemgen.json")),
+        shops={k: _parse_shop(k, r) for k, r in _read_json(directory, "shops.json").items()},
     )
     if not data.classes:
         raise DataError("classes.json", "at least one class is required")

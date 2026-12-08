@@ -194,9 +194,10 @@ def test_dialogue_bad_quest_state(data_copy: Path) -> None:
         load_game_data(data_copy)
 
 
-def test_bundled_itemgen_loads() -> None:
+def test_bundled_itemgen_and_shops_load() -> None:
     data = load_game_data()
     assert data.itemgen.bases and data.itemgen.affixes
+    assert data.shops["merchant"].random_items > 0
     assert data.enemies["skeleton"].gear is not None
 
 
@@ -215,6 +216,22 @@ def test_bundled_itemgen_loads() -> None:
 def test_invalid_itemgen(data_copy: Path, change: Callable[[Any], None], message: str) -> None:
     mutate(data_copy, "itemgen.json", change)
     with pytest.raises(DataError, match=message):
+        load_game_data(data_copy)
+
+
+def test_shop_unknown_item(data_copy: Path) -> None:
+    mutate(data_copy, "shops.json", lambda d: d["merchant"]["stock"].append("ghost"))
+    with pytest.raises(DataError, match="unknown item 'ghost'"):
+        load_game_data(data_copy)
+
+
+def test_dialogue_unknown_shop(data_copy: Path) -> None:
+    mutate(
+        data_copy,
+        "dialogue.json",
+        lambda d: d["merchant"]["nodes"]["hello"]["choices"][0].update(open_shop="bazaar"),
+    )
+    with pytest.raises(DataError, match="unknown shop 'bazaar'"):
         load_game_data(data_copy)
 
 

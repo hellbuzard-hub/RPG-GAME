@@ -24,12 +24,13 @@ from rpg.data.reader import JsonReader
 from rpg.entities.player import Player
 from rpg.entities.stats import Progression
 from rpg.systems.quests import QuestProgress
+from rpg.systems.shop import ShopState
 from rpg.world.world import World
 
 SAVE_VERSION = 3
-"""Version 2 added quest progress; version 3 added generated items.
+"""Version 2 added quest progress; version 3 added generated items and shop stock.
 
-Older saves still load, with no quests started.
+Older saves still load: they have no quests started and fresh shops.
 """
 SUPPORTED_VERSIONS = frozenset({1, 2, 3})
 SAVE_DIR_ENV = "EMBERFALL_SAVE_DIR"
@@ -66,6 +67,10 @@ def snapshot(world: World) -> dict[str, Any]:
         "flags": sorted(world.flags),
         "defeated": sorted(world.defeated),
         "quests": _quests_to_json(world.quests.snapshot()),
+        "shops": {
+            shop_id: _shop_to_json(shop.snapshot(), world.data)
+            for shop_id, shop in world.shops.items()
+        },
     }
 
 
@@ -123,6 +128,28 @@ def item_from_json(r: JsonReader, data: GameData) -> ItemDef:
         rarity=rarity,
         icon=g.opt_string("icon"),
         level=g.integer("level", 0, minimum=0),
+    )
+
+
+def _shop_to_json(state: ShopState, data: GameData) -> dict[str, Any]:
+    return {
+        "stock_level": state.stock_level,
+        "gear": [item_to_json(item, data) for item in state.gear],
+        "buyback": [{**item_to_json(item, data), "quantity": q} for item, q in state.buyback],
+    }
+
+
+def _shop_from_json(r: JsonReader, data: GameData) -> ShopState:
+    def entry(raw: Any, i: int, key: str) -> JsonReader:
+        return JsonReader(raw, f"{r.source}.{key}[{i}]")
+
+    return ShopState(
+        stock_level=r.integer("stock_level", 0, minimum=0),
+        gear=[item_from_json(entry(raw, i, "gear"), data) for i, raw in enumerate(r.array("gear"))],
+        buyback=[
+            (item_from_json(e, data), e.integer("quantity", 1, minimum=1))
+            for e in (entry(raw, i, "buyback") for i, raw in enumerate(r.array("buyback", [])))
+        ],
     )
 
 
@@ -231,6 +258,10 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
     for quest_id in (*quests.started, *quests.completed):
         if quest_id not in data.quests:
             raise SaveError(f"Unknown quest '{quest_id}'")
+    shops = {}
+    for shop_id, shop_r in save.obj("shops", {}).items():
+        if shop_id in data.shops:  # a shop removed from the game is simply forgotten
+            shops[shop_id] = _shop_from_json(shop_r, data)
     world = World(
         data,
         player,
@@ -240,6 +271,7 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
         flags=flags,
         defeated=defeated,
         quests=quests,
+        shops=shops,
     )
     if world.tilemap.collides(player.hitbox):
         # The map changed since this save was made; don't leave the player in a wall.

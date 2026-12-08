@@ -1,5 +1,6 @@
 {
   "elder":   { "name": "Elder Maren",  "dialogue": "elder_intro",  "color": [180, 120, 200] },
   "guard":   { "name": "Guard Tomas",  "dialogue": "guard_warning","color": [200, 80, 70] },
-  "herbalist": { "name": "Ilsa the Herbalist", "dialogue": "herbalist", "color": [220, 200, 90] }
+  "herbalist": { "name": "Ilsa the Herbalist", "dialogue": "herbalist", "color": [220, 200, 90] },
+  "merchant":  { "name": "Bram the Merchant",  "dialogue": "merchant",  "color": [70, 130, 120] }
 }

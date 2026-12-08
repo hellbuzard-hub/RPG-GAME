@@ -16,6 +16,7 @@ from rpg.systems.itemgen import ItemGenerator
 from rpg.systems.loot import LootSystem
 from rpg.systems.movement import move_and_collide
 from rpg.systems.quests import QuestLog, QuestProgress
+from rpg.systems.shop import Shop, ShopState
 from rpg.world.tilemap import TileMap
 
 
@@ -38,6 +39,7 @@ class World:
         flags: set[str] | None = None,
         defeated: set[int] | None = None,
         quests: QuestProgress | None = None,
+        shops: dict[str, ShopState] | None = None,
     ) -> None:
         """Create the world and spawn the map's NPCs and surviving enemies.
 
@@ -50,6 +52,7 @@ class World:
             flags: Story flags already set (from a save).
             defeated: Placement indices of enemies already killed on this map.
             quests: Quest progress already made (from a save).
+            shops: Shop stock (from a save); shops not listed start fresh.
         """
         self.data = data
         self.player = player
@@ -62,6 +65,11 @@ class World:
         self.quests = QuestLog(data.quests, player, bus, quests)
         self.item_generator = ItemGenerator(data.itemgen, rng)
         self.loot = LootSystem(data.items, self.item_generator, rng)
+        saved_shops = shops or {}
+        self.shops: dict[str, Shop] = {
+            shop_id: Shop(shop, data.items, self.item_generator, saved_shops.get(shop_id))
+            for shop_id, shop in data.shops.items()
+        }
 
         map_def = data.maps[map_id]
         self.tilemap = TileMap(map_def, data.tiles, data.config.tile_size)

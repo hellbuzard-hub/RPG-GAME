@@ -195,6 +195,7 @@ class DialogueChoice:
         start_quest: Quest accepted when chosen; the choice only shows while it is available.
         complete_quest: Quest handed in when chosen; the choice only shows while it is ready.
         if_quest: Only show this choice while a quest is in a given state.
+        open_shop: Shop to open when chosen (ends the conversation).
     """
 
     text: str
@@ -205,6 +206,7 @@ class DialogueChoice:
     start_quest: str | None = None
     complete_quest: str | None = None
     if_quest: QuestCondition | None = None
+    open_shop: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,6 +346,33 @@ class ItemGenTables:
     affixes: dict[str, AffixDef]
     legendary_first: tuple[str, ...]
     legendary_second: tuple[str, ...]
+
+
+# --- shops ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ShopDef:
+    """A merchant's shop.
+
+    Attributes:
+        stock: Content items always for sale, in unlimited quantity.
+        random_items: How many generated items are for sale at once. They are
+            rerolled whenever the player has gained a level since the last stock.
+        luck: Raises the odds of better rarities in the generated stock.
+        buy_markup: Buy price = item value x this.
+        sell_rate: Sell price = item value x this.
+        reroll_cost: Gold per player level to reroll the generated stock on demand.
+    """
+
+    id: str
+    name: str
+    stock: tuple[str, ...]
+    random_items: int = 0
+    luck: float = 0.0
+    buy_markup: float = 1.0
+    sell_rate: float = 0.4
+    reroll_cost: int = 0
 
 
 @dataclass(frozen=True, slots=True)

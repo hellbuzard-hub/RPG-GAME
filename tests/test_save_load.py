@@ -86,13 +86,17 @@ def test_round_trip_preserves_quests(world: World, game_data: GameData, tmp_path
     assert restored.quests.state("gel_for_ilsa") is QuestState.COMPLETED
 
 
-def test_round_trip_preserves_generated_items(
+def test_round_trip_preserves_generated_items_and_shops(
     world: World, game_data: GameData, tmp_path: Path
 ) -> None:
     sword = world.item_generator.generate(3, kind=ItemKind.WEAPON, rarity=Rarity.EPIC)
     cloak = world.item_generator.generate(2, kind=ItemKind.ARMOR)
     world.player.inventory.add_item(sword)
     world.player.equipment.equip(cloak)
+    shop = world.shops["merchant"]
+    shop.restock_if_due(2)
+    world.player.inventory.add("wolf_pelt")
+    shop.sell(world.player, len(world.player.inventory.slots) - 1)
 
     path = tmp_path / "save.json"
     save_game(world, path)
@@ -100,6 +104,9 @@ def test_round_trip_preserves_generated_items(
     assert restored.player.inventory.count(sword.id) == 1
     assert restored.player.inventory.slots[-1].item == sword
     assert restored.player.equipment.get(EquipSlot.ARMOR) == cloak
+    again = restored.shops["merchant"]
+    assert again.stock() == shop.stock()
+    assert again.buyback() == shop.buyback()
 
 
 def test_version_2_equipment_ids_still_load(
@@ -111,9 +118,11 @@ def test_version_2_equipment_ids_still_load(
     data["player"]["equipment"] = {"weapon": "iron_sword"}
     for entry in data["player"]["inventory"]:
         assert "item" in entry
+    del data["shops"]
     path.write_text(json.dumps(data))
     restored = load(path, game_data)
     assert restored.player.equipment.get(EquipSlot.WEAPON) is game_data.items["iron_sword"]
+    assert len(restored.shops["merchant"].stock()) == len(game_data.shops["merchant"].stock)
 
 
 def test_invalid_generated_item(world: World, game_data: GameData, tmp_path: Path) -> None:

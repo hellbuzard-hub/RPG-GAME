@@ -45,6 +45,8 @@ class DialogueSession:
         self._items = item_defs
         self._quests = quests
         self._node: DialogueNode | None = tree.nodes[tree.start]
+        self.requested_shop: str | None = None
+        """Set when a choice asks to open a shop; the conversation ends at the same time."""
 
     @property
     def is_finished(self) -> bool:
@@ -119,6 +121,9 @@ class DialogueSession:
             self._flags.add(choice.set_flag)
         if choice.start_quest is not None and self._quests is not None:
             self._quests.start(choice.start_quest)
-
+        if choice.open_shop is not None:
+            self.requested_shop = choice.open_shop
+            self._node = None
+            return messages
         self._node = self._tree.nodes[choice.next_node] if choice.next_node else None
         return messages

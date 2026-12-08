@@ -27,3 +27,7 @@ class SaveError(GameError):
 
 class QuestError(GameError):
     """A quest action isn't possible right now (not finished, no room for rewards, ...)."""
+
+
+class ShopError(GameError):
+    """A purchase or sale isn't possible (not enough gold, no room, ...)."""

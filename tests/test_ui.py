@@ -23,6 +23,7 @@ from rpg.ui.scenes.gameplay import GameplayScene
 from rpg.ui.scenes.inventory import InventoryScene
 from rpg.ui.scenes.journal import JournalScene
 from rpg.ui.scenes.pause import PauseScene
+from rpg.ui.scenes.shop import ShopScene, Tab
 from rpg.ui.scenes.title import TitleScene
 
 FRAME = 1 / 60
@@ -154,6 +155,52 @@ def test_empty_journal_and_quest_hand_in_draws(app: App) -> None:
     press(app, pygame.K_l)
     press(app, pygame.K_DOWN)
     assert any("Quest complete" in m for m in scene.messages.texts)
+
+
+def open_shop(app: App) -> tuple[GameplayScene, ShopScene]:
+    scene = start_new_game(app)
+    merchant = next(n for n in scene.world.npcs if n.definition.id == "merchant")
+    scene.world.player.position = merchant.position + Vec2(20, 0)
+    press(app, pygame.K_e)
+    press(app, pygame.K_RETURN)  # finish typing
+    press(app, pygame.K_1)  # "Show me your wares."
+    shop = app.ctx.scenes.top
+    assert isinstance(shop, ShopScene)
+    return scene, shop
+
+
+def test_merchant_opens_shop_and_trades(app: App) -> None:
+    scene, shop = open_shop(app)
+    player = scene.world.player
+    assert len(shop.rows()) > len(app.ctx.data.shops["merchant"].stock)  # gear stocked
+    player.gold = 500
+    press(app, pygame.K_RETURN)  # buy the first staple (a health potion)
+    assert player.gold < 500
+    assert "Bought" in shop.status
+
+    press(app, pygame.K_RIGHT)
+    assert shop.tab is Tab.SELL
+    before = player.gold
+    press(app, pygame.K_RETURN)
+    assert player.gold > before
+    press(app, pygame.K_RIGHT)
+    assert shop.tab is Tab.BUYBACK
+    assert shop.rows()
+
+    press(app, pygame.K_r)  # reroll
+    assert shop.tab is Tab.BUY
+    press(app, pygame.K_ESCAPE)
+    assert app.ctx.scenes.top is scene
+
+
+def test_shop_reports_errors(app: App) -> None:
+    scene, shop = open_shop(app)
+    scene.world.player.gold = 0
+    press(app, pygame.K_UP)  # last row: random gear
+    press(app, pygame.K_RETURN)
+    assert "more gold" in shop.status
+    for _ in range(3):
+        press(app, pygame.K_DOWN)  # scrolling wraps around without errors
 
 
 def test_generated_items_render_everywhere(app: App) -> None:
