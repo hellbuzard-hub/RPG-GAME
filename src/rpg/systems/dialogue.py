@@ -119,5 +119,6 @@ class DialogueSession:
             self._flags.add(choice.set_flag)
         if choice.start_quest is not None and self._quests is not None:
             self._quests.start(choice.start_quest)
+
         self._node = self._tree.nodes[choice.next_node] if choice.next_node else None
         return messages

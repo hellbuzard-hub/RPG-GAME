@@ -78,6 +78,14 @@ class JsonReader:
         for key, value in self._data.items():
             yield key, JsonReader(value, f"{self.source}.{key}")
 
+    def raw(self, key: str) -> Any:
+        """The untyped value of ``key``.
+
+        Raises:
+            DataError: If the field is missing.
+        """
+        return self._get(key, object)
+
     def fields(self) -> list[str]:
         """The object's keys, in order."""
         return list(self._data)

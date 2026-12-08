@@ -1,0 +1,62 @@
+{
+  "rarities": {
+    "common":    { "name": "Common",    "weight": 60,  "affixes": [0, 0], "power": 1.0,  "value": 1.0 },
+    "uncommon":  { "name": "Uncommon",  "weight": 28,  "affixes": [1, 1], "power": 1.05, "value": 1.6 },
+    "rare":      { "name": "Rare",      "weight": 10,  "affixes": [2, 2], "power": 1.12, "value": 2.6 },
+    "epic":      { "name": "Epic",      "weight": 2.5, "affixes": [3, 3], "power": 1.22, "value": 4.5 },
+    "legendary": { "name": "Legendary", "weight": 0.6, "affixes": [4, 4], "power": 1.35, "value": 8.0 }
+  },
+  "bases": {
+    "shortsword": { "name": "Shortsword", "kind": "weapon", "icon": "gen_sword", "min_level": 1, "weight": 10, "value": 15,
+                    "stats": [ { "stat": "attack", "range": [3, 4], "per_level": 0.6 } ] },
+    "dagger":     { "name": "Dagger", "kind": "weapon", "icon": "gen_dagger", "min_level": 1, "weight": 8, "value": 22,
+                    "stats": [ { "stat": "attack", "range": [2, 3], "per_level": 0.4 },
+                               { "stat": "crit_chance", "range": [0.08, 0.12] },
+                               { "stat": "speed", "range": [8, 14] } ] },
+    "mace":       { "name": "Mace", "kind": "weapon", "icon": "gen_mace", "min_level": 2, "weight": 7, "value": 28,
+                    "stats": [ { "stat": "attack", "range": [4, 6], "per_level": 0.7 },
+                               { "stat": "crit_chance", "range": [0.03, 0.05] } ] },
+    "war_axe":    { "name": "War Axe", "kind": "weapon", "icon": "gen_axe", "min_level": 2, "weight": 6, "value": 36,
+                    "stats": [ { "stat": "attack", "range": [7, 9], "per_level": 1.0 },
+                               { "stat": "speed", "range": [-14, -8] } ] },
+    "longsword":  { "name": "Longsword", "kind": "weapon", "icon": "gen_longsword", "min_level": 3, "weight": 6, "value": 35,
+                    "stats": [ { "stat": "attack", "range": [5, 7], "per_level": 0.8 },
+                               { "stat": "crit_chance", "range": [0.02, 0.04] } ] },
+    "tunic":      { "name": "Tunic", "kind": "armor", "icon": "gen_tunic", "min_level": 1, "weight": 9, "value": 12,
+                    "stats": [ { "stat": "defense", "range": [1, 2], "per_level": 0.3 },
+                               { "stat": "speed", "range": [4, 8] } ] },
+    "jerkin":     { "name": "Leather Jerkin", "kind": "armor", "icon": "gen_leather", "min_level": 1, "weight": 9, "value": 18,
+                    "stats": [ { "stat": "defense", "range": [2, 3], "per_level": 0.4 } ] },
+    "cloak":      { "name": "Cloak", "kind": "armor", "icon": "gen_cloak", "min_level": 2, "weight": 6, "value": 22,
+                    "stats": [ { "stat": "defense", "range": [1, 2], "per_level": 0.3 },
+                               { "stat": "crit_chance", "range": [0.04, 0.06] },
+                               { "stat": "speed", "range": [6, 10] } ] },
+    "hauberk":    { "name": "Hauberk", "kind": "armor", "icon": "gen_chain", "min_level": 3, "weight": 6, "value": 45,
+                    "stats": [ { "stat": "defense", "range": [4, 5], "per_level": 0.5 },
+                               { "stat": "max_hp", "range": [8, 14], "per_level": 2 },
+                               { "stat": "speed", "range": [-10, -6] } ] },
+    "plate":      { "name": "Plate Armor", "kind": "armor", "icon": "gen_plate", "min_level": 5, "weight": 4, "value": 70,
+                    "stats": [ { "stat": "defense", "range": [6, 8], "per_level": 0.7 },
+                               { "stat": "max_hp", "range": [14, 22], "per_level": 3 },
+                               { "stat": "speed", "range": [-18, -12] } ] }
+  },
+  "affixes": {
+    "sharp":      { "name": "Sharp",      "position": "prefix", "kinds": ["weapon"],          "min_level": 1, "weight": 10, "stat": "attack",      "range": [1, 2],       "per_level": 0.4 },
+    "brutal":     { "name": "Brutal",     "position": "prefix", "kinds": ["weapon"],          "min_level": 4, "weight": 4,  "stat": "attack",      "range": [3, 4],       "per_level": 0.6 },
+    "keen":       { "name": "Keen",       "position": "prefix", "kinds": ["weapon"],          "min_level": 1, "weight": 8,  "stat": "crit_chance", "range": [0.03, 0.05], "per_level": 0.004 },
+    "swift":      { "name": "Swift",      "position": "prefix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 8,  "stat": "speed",       "range": [6, 10],      "per_level": 0.8 },
+    "sturdy":     { "name": "Sturdy",     "position": "prefix", "kinds": ["armor"],           "min_level": 1, "weight": 10, "stat": "defense",     "range": [1, 2],       "per_level": 0.3 },
+    "reinforced": { "name": "Reinforced", "position": "prefix", "kinds": ["armor"],           "min_level": 4, "weight": 4,  "stat": "defense",     "range": [3, 4],       "per_level": 0.5 },
+    "vital":      { "name": "Vital",      "position": "prefix", "kinds": ["armor"],           "min_level": 1, "weight": 8,  "stat": "max_hp",      "range": [8, 12],      "per_level": 2 },
+    "bear":       { "name": "of the Bear",   "position": "suffix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 8, "stat": "max_hp",      "range": [8, 14],      "per_level": 2.5 },
+    "fox":        { "name": "of the Fox",    "position": "suffix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 8, "stat": "crit_chance", "range": [0.03, 0.05], "per_level": 0.004 },
+    "wolf":       { "name": "of the Wolf",   "position": "suffix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 8, "stat": "attack",      "range": [1, 3],       "per_level": 0.4 },
+    "turtle":     { "name": "of the Turtle", "position": "suffix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 8, "stat": "defense",     "range": [1, 2],       "per_level": 0.3 },
+    "haste":      { "name": "of Haste",      "position": "suffix", "kinds": ["weapon", "armor"], "min_level": 1, "weight": 6, "stat": "speed",       "range": [5, 9],       "per_level": 0.6 },
+    "embers":     { "name": "of Embers",     "position": "suffix", "kinds": ["weapon"],          "min_level": 3, "weight": 4, "stat": "attack",      "range": [2, 4],       "per_level": 0.6 }
+  },
+  "legendary_names": {
+    "first":  ["Ember", "Dusk", "Grave", "Storm", "Ash", "Frost", "Dawn", "Night", "Wyrm", "Thorn"],
+    "second": ["fang", "bane", "reaver", "ward", "heart", "song", "brand", "veil", "maw", "fall"]
+  }
+}

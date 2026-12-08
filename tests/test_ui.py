@@ -11,8 +11,9 @@ import pygame
 import pytest
 
 from rpg.core.geometry import Vec2
-from rpg.data.definitions import QuestState
+from rpg.data.definitions import QuestState, Rarity
 from rpg.data.loader import GameData
+from rpg.entities.npc import Pickup
 from rpg.ui.app import App
 from rpg.ui.camera import Camera
 from rpg.ui.scenes.class_select import ClassSelectScene
@@ -155,6 +156,22 @@ def test_empty_journal_and_quest_hand_in_draws(app: App) -> None:
     assert any("Quest complete" in m for m in scene.messages.texts)
 
 
+def test_generated_items_render_everywhere(app: App) -> None:
+    scene = start_new_game(app)
+    world = scene.world
+    for rarity in Rarity:
+        world.player.inventory.add_item(world.item_generator.generate(3, rarity=rarity))
+    world.pickups.extend(
+        Pickup(position=world.player.position + Vec2(60, 0), size=12, item=item, quantity=1)
+        for item in (world.item_generator.generate(2, rarity=Rarity.LEGENDARY), None)
+    )
+    for _ in range(5):
+        app.tick(FRAME)
+    press(app, pygame.K_i, 3)
+    for _ in range(6):
+        press(app, pygame.K_RIGHT)
+
+
 def test_death_shows_game_over(app: App) -> None:
     scene = start_new_game(app)
     scene.world.player.hp = 0
@@ -200,8 +217,8 @@ def test_inventory_grid_navigation(app: App) -> None:
 
 
 def test_item_effect_summaries(game_data: GameData) -> None:
-    from rpg.ui.scenes.inventory import describe_effect
+    from rpg.ui.item_info import summary
 
-    assert describe_effect(game_data.items["health_potion"]) == "Restores 30 HP"
-    assert describe_effect(game_data.items["chainmail"]) == "DEF +5   HP +15   SPD -10"
-    assert describe_effect(game_data.items["iron_sword"]) == "ATK +6   CRIT +5%"
+    assert summary(game_data.items["health_potion"]) == "Restores 30 HP"
+    assert summary(game_data.items["chainmail"]) == "DEF +5   HP +15   SPD -10"
+    assert summary(game_data.items["iron_sword"]) == "ATK +6   CRIT +5%"

@@ -18,17 +18,20 @@ from typing import Any
 from rpg.core.errors import DataError, InventoryError, QuestError, SaveError
 from rpg.core.events import EventBus
 from rpg.core.geometry import Vec2
-from rpg.data.definitions import EquipSlot
-from rpg.data.loader import GameData
+from rpg.data.definitions import EquipSlot, ItemDef, ItemKind, Rarity
+from rpg.data.loader import GameData, parse_stats
 from rpg.data.reader import JsonReader
 from rpg.entities.player import Player
 from rpg.entities.stats import Progression
 from rpg.systems.quests import QuestProgress
 from rpg.world.world import World
 
-SAVE_VERSION = 2
-"""Version 2 added quest progress. Version 1 saves still load, with no quests started."""
-SUPPORTED_VERSIONS = frozenset({1, 2})
+SAVE_VERSION = 3
+"""Version 2 added quest progress; version 3 added generated items.
+
+Older saves still load, with no quests started.
+"""
+SUPPORTED_VERSIONS = frozenset({1, 2, 3})
 SAVE_DIR_ENV = "EMBERFALL_SAVE_DIR"
 
 
@@ -52,14 +55,75 @@ def snapshot(world: World) -> dict[str, Any]:
             "xp": player.progression.xp,
             "gold": player.gold,
             "inventory": [
-                {"item": s.item.id, "quantity": s.quantity} for s in player.inventory.slots
+                {**item_to_json(s.item, world.data), "quantity": s.quantity}
+                for s in player.inventory.slots
             ],
-            "equipment": {slot.value: item.id for slot, item in player.equipment.items().items()},
+            "equipment": {
+                slot.value: item_to_json(item, world.data)
+                for slot, item in player.equipment.items().items()
+            },
         },
         "flags": sorted(world.flags),
         "defeated": sorted(world.defeated),
         "quests": _quests_to_json(world.quests.snapshot()),
     }
+
+
+def item_to_json(item: ItemDef, data: GameData) -> dict[str, Any]:
+    """Refer to a content item by id; write a generated item out in full."""
+    if data.items.get(item.id) == item:
+        return {"item": item.id}
+    b = item.bonus
+    return {
+        "generated": {
+            "id": item.id,
+            "name": item.name,
+            "kind": item.kind.value,
+            "description": item.description,
+            "value": item.value,
+            "rarity": item.rarity.value,
+            "icon": item.icon,
+            "level": item.level,
+            "bonus": {
+                "max_hp": b.max_hp,
+                "attack": b.attack,
+                "defense": b.defense,
+                "speed": b.speed,
+                "crit_chance": b.crit_chance,
+            },
+        }
+    }
+
+
+def item_from_json(r: JsonReader, data: GameData) -> ItemDef:
+    """Read an item written by :func:`item_to_json`.
+
+    Raises:
+        SaveError: If it names an unknown content item or is malformed.
+    """
+    if not r.has("generated"):
+        item_id = r.string("item")
+        if item_id not in data.items:
+            raise SaveError(f"Unknown item '{item_id}'")
+        return data.items[item_id]
+    g = r.obj("generated")
+    try:
+        kind, rarity = ItemKind(g.string("kind")), Rarity(g.string("rarity"))
+    except ValueError as exc:
+        raise SaveError(f"{g.source}: {exc}") from exc
+    if kind not in (ItemKind.WEAPON, ItemKind.ARMOR):
+        raise SaveError(f"{g.source}: generated items must be weapons or armor")
+    return ItemDef(
+        id=g.string("id"),
+        name=g.string("name"),
+        kind=kind,
+        description=g.string("description", ""),
+        value=g.integer("value", 0, minimum=0),
+        bonus=parse_stats(g.obj("bonus"), allow_negative=True),
+        rarity=rarity,
+        icon=g.opt_string("icon"),
+        level=g.integer("level", 0, minimum=0),
+    )
 
 
 def _quests_to_json(progress: QuestProgress) -> dict[str, Any]:
@@ -139,7 +203,8 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
     player.inventory.clear()
     for i, raw in enumerate(p.array("inventory")):
         entry = JsonReader(raw, f"save.player.inventory[{i}]")
-        leftover = player.inventory.add(entry.string("item"), entry.integer("quantity", minimum=1))
+        item = item_from_json(entry, data)
+        leftover = player.inventory.add_item(item, entry.integer("quantity", minimum=1))
         if leftover:
             raise SaveError("Saved inventory does not fit in the current inventory size")
 
@@ -147,12 +212,14 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
     for slot in EquipSlot:
         player.equipment.unequip(slot)
     for slot in EquipSlot:
-        item_id = equipment.opt_string(slot.value)
-        if item_id is None:
+        if not equipment.has(slot.value):
             continue
-        item = data.items.get(item_id)
-        if item is None or item.slot is not slot:
-            raise SaveError(f"'{item_id}' cannot be equipped as {slot.value}")
+        raw_item = equipment.raw(slot.value)
+        if isinstance(raw_item, str):  # versions 1-2 stored a bare id
+            raw_item = {"item": raw_item}
+        item = item_from_json(JsonReader(raw_item, f"{equipment.source}.{slot.value}"), data)
+        if item.slot is not slot:
+            raise SaveError(f"'{item.id}' cannot be equipped as {slot.value}")
         player.equipment.equip(item)
 
     player.hp = p.integer("hp", minimum=1)
@@ -164,7 +231,16 @@ def _restore(save: JsonReader, data: GameData, rng: random.Random, bus: EventBus
     for quest_id in (*quests.started, *quests.completed):
         if quest_id not in data.quests:
             raise SaveError(f"Unknown quest '{quest_id}'")
-    world = World(data, player, map_id, rng, bus, flags=flags, defeated=defeated, quests=quests)
+    world = World(
+        data,
+        player,
+        map_id,
+        rng,
+        bus,
+        flags=flags,
+        defeated=defeated,
+        quests=quests,
+    )
     if world.tilemap.collides(player.hitbox):
         # The map changed since this save was made; don't leave the player in a wall.
         world.place_player_at_start()

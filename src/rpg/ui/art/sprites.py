@@ -7,6 +7,7 @@ from enum import StrEnum
 
 import pygame
 
+from rpg.data.definitions import ItemDef, Rarity
 from rpg.ui.art.characters import (
     BODY_FRONT,
     BODY_SIDE,
@@ -20,9 +21,17 @@ from rpg.ui.art.characters import (
     Pixel,
 )
 from rpg.ui.art.items import ICONS
-from rpg.ui.art.pixelart import parse, silhouette
+from rpg.ui.art.pixelart import Color, mix, parse, silhouette
 
 WALK_FRAMES = 3
+RARITY_TINTS: dict[Rarity, Color] = {
+    Rarity.UNCOMMON: (120, 220, 130),
+    Rarity.RARE: (100, 160, 255),
+    Rarity.EPIC: (200, 120, 255),
+    Rarity.LEGENDARY: (255, 176, 60),
+}
+"""Colours blended into a generated item's icon to show its rarity."""
+TINT_STRENGTH = 0.55
 
 
 class Facing(StrEnum):
@@ -81,13 +90,22 @@ class SpriteBank:
             self._cache[cache_key] = silhouette(self.character(key, facing, frame), (255, 255, 255))
         return self._cache[cache_key]
 
-    def icon(self, item_id: str) -> pygame.Surface:
-        """The 16x16 icon for ``item_id``. Raises KeyError if there is none."""
-        cache_key = ("icon", item_id)
+    def icon(self, item_id: str, rarity: Rarity = Rarity.COMMON) -> pygame.Surface:
+        """The 16x16 icon ``item_id``, tinted for ``rarity``. Raises KeyError if there is none."""
+        cache_key = ("icon", item_id, rarity.value)
         if cache_key not in self._cache:
             icon = ICONS[item_id]
-            self._cache[cache_key] = parse(icon.rows, icon.palette)
+            palette = dict(icon.palette)
+            tint = RARITY_TINTS.get(rarity)
+            if tint is not None:
+                for key in icon.tint:
+                    palette[key] = mix(palette[key], tint, TINT_STRENGTH)
+            self._cache[cache_key] = parse(icon.rows, palette)
         return self._cache[cache_key]
+
+    def item_icon(self, item: ItemDef) -> pygame.Surface:
+        """The icon for ``item``, generated items included."""
+        return self.icon(item.icon_id, item.rarity)
 
     def _build_character(self, key: str, facing: Facing, frame: int) -> pygame.Surface:
         if key in self.art.humanoids:

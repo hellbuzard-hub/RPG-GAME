@@ -5,7 +5,7 @@ import pytest
 from rpg.core.events import Event, EventBus
 from rpg.core.geometry import Rect, Vec2
 from rpg.core.input import InputState
-from rpg.data.definitions import MapDef
+from rpg.data.definitions import ItemDef, MapDef
 from rpg.data.loader import GameData
 from rpg.entities.enemy import AiState, Enemy
 from rpg.entities.entity import Entity
@@ -109,6 +109,10 @@ def world(game_data: GameData, player: Player) -> World:
     return w
 
 
+def pelt(world: World) -> ItemDef:
+    return world.data.items["wolf_pelt"]
+
+
 class TestWorld:
     def test_player_moves_and_faces_direction(self, world: World) -> None:
         start = world.player.position
@@ -146,12 +150,36 @@ class TestWorld:
         seen: list[Event] = []
         world.bus.subscribe("item_picked_up", seen.append)
         world.pickups.append(
-            Pickup(position=world.player.position, size=12, item_id="wolf_pelt", quantity=3)
+            Pickup(position=world.player.position, size=12, item=pelt(world), quantity=3)
         )
         world.update(DT, InputState())
         assert world.pickups == []
         assert world.player.inventory.count("wolf_pelt") == 3
-        assert seen[0].data == {"item_id": "wolf_pelt", "quantity": 3}
+        assert seen[0].data == {"item": pelt(world), "quantity": 3}
+
+    def test_gold_collected(self, world: World) -> None:
+        seen: list[Event] = []
+        world.bus.subscribe("gold_picked_up", seen.append)
+        world.pickups.append(Pickup(position=world.player.position, size=12, item=None, quantity=7))
+        world.update(DT, InputState())
+        assert world.player.gold == 7
+        assert world.pickups == []
+        assert seen[0].data == {"amount": 7}
+
+    def test_generated_pickup_collected(self, world: World) -> None:
+        item = world.item_generator.generate(2)
+        world.pickups.append(Pickup(position=world.player.position, size=12, item=item, quantity=1))
+        world.update(DT, InputState())
+        assert world.player.inventory.count(item.id) == 1
+
+    def test_kill_drops_gold(self, world: World, game_data: GameData) -> None:
+        p = world.player
+        enemy = Enemy.spawn(game_data.enemies["skeleton"], p.position + Vec2(0, 30), spawn_id=7)
+        enemy.hp = 1
+        world.enemies.append(enemy)
+        p.facing = Vec2(0, 1)
+        world.update(DT, InputState(attack=True))
+        assert any(pk.is_gold for pk in world.pickups)
 
     def test_full_inventory_leaves_pickup_and_warns_once(self, world: World) -> None:
         warnings: list[Event] = []
@@ -160,7 +188,12 @@ class TestWorld:
         while inv.space_for("iron_sword"):
             inv.add("iron_sword")
         world.pickups.append(
-            Pickup(position=world.player.position, size=12, item_id="iron_sword", quantity=1)
+            Pickup(
+                position=world.player.position,
+                size=12,
+                item=world.data.items["iron_sword"],
+                quantity=1,
+            )
         )
         for _ in range(5):
             world.update(DT, InputState())

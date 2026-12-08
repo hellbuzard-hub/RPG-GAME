@@ -50,13 +50,16 @@ class Inventory:
 
     def space_for(self, item_id: str) -> int:
         """How many more of ``item_id`` would fit."""
-        item = self._definition(item_id)
-        top_up = sum(item.max_stack - s.quantity for s in self._slots if s.item.id == item_id)
+        return self.space_for_item(self._definition(item_id))
+
+    def space_for_item(self, item: ItemDef) -> int:
+        """How many more of ``item`` would fit."""
+        top_up = sum(item.max_stack - s.quantity for s in self._slots if s.item.id == item.id)
         free_slots = self.capacity - len(self._slots)
         return top_up + free_slots * item.max_stack
 
     def add(self, item_id: str, quantity: int = 1) -> int:
-        """Add items, topping up existing stacks before opening new slots.
+        """Add items by id, topping up existing stacks before opening new slots.
 
         Args:
             item_id: Id of the item to add.
@@ -68,13 +71,25 @@ class Inventory:
         Raises:
             InventoryError: If the item id is unknown or the quantity is invalid.
         """
+        return self.add_item(self._definition(item_id), quantity)
+
+    def add_item(self, item: ItemDef, quantity: int = 1) -> int:
+        """Add ``quantity`` of ``item``, which need not be a known content item.
+
+        Use this for generated items, which aren't in the content definitions.
+
+        Returns:
+            The quantity that did *not* fit (0 if everything was added).
+
+        Raises:
+            InventoryError: If the quantity is invalid.
+        """
         self._check_quantity(quantity)
-        item = self._definition(item_id)
         remaining = quantity
         for slot in self._slots:
             if remaining == 0:
                 break
-            if slot.item.id == item_id and slot.quantity < item.max_stack:
+            if slot.item.id == item.id and slot.quantity < item.max_stack:
                 moved = min(item.max_stack - slot.quantity, remaining)
                 slot.quantity += moved
                 remaining -= moved

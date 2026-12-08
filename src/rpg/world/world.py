@@ -12,6 +12,8 @@ from rpg.entities.npc import Npc, Pickup
 from rpg.entities.player import Player
 from rpg.systems.ai import EnemyAI
 from rpg.systems.combat import CombatSystem
+from rpg.systems.itemgen import ItemGenerator
+from rpg.systems.loot import LootSystem
 from rpg.systems.movement import move_and_collide
 from rpg.systems.quests import QuestLog, QuestProgress
 from rpg.world.tilemap import TileMap
@@ -21,7 +23,8 @@ class World:
     """Owns everything on the current map and advances it in fixed steps.
 
     Events published (in addition to the combat system's and quest log's):
-        ``item_picked_up`` (item_id, quantity), ``inventory_full`` (item_id).
+        ``item_picked_up`` (item, quantity), ``gold_picked_up`` (amount),
+        ``inventory_full`` (item).
     """
 
     def __init__(
@@ -57,6 +60,8 @@ class World:
         self.combat = CombatSystem(data.config, rng, bus)
         self.ai = EnemyAI(rng)
         self.quests = QuestLog(data.quests, player, bus, quests)
+        self.item_generator = ItemGenerator(data.itemgen, rng)
+        self.loot = LootSystem(data.items, self.item_generator, rng)
 
         map_def = data.maps[map_id]
         self.tilemap = TileMap(map_def, data.tiles, data.config.tile_size)
@@ -93,7 +98,7 @@ class World:
                 if hit.killed and isinstance(hit.target, Enemy):
                     self.defeated.add(hit.target.spawn_id)
                     self.quests.record_kill(hit.target.definition.id)
-                    self.pickups.extend(self.combat.drop_loot(hit.target))
+                    self.pickups.extend(self.loot.drop(hit.target))
         self._update_enemies(dt)
         self._collect_pickups()
         # Collect objectives depend on the inventory, which can change many ways.
@@ -125,16 +130,20 @@ class World:
                 pickup.warned_full = False
                 remaining.append(pickup)
                 continue
-            leftover = self.player.inventory.add(pickup.item_id, pickup.quantity)
+            if pickup.item is None:
+                self.player.gold += pickup.quantity
+                self.bus.publish("gold_picked_up", amount=pickup.quantity)
+                continue
+            leftover = self.player.inventory.add_item(pickup.item, pickup.quantity)
             taken = pickup.quantity - leftover
             if taken:
-                self.bus.publish("item_picked_up", item_id=pickup.item_id, quantity=taken)
+                self.bus.publish("item_picked_up", item=pickup.item, quantity=taken)
             if leftover:
                 pickup.quantity = leftover
                 remaining.append(pickup)
                 if not pickup.warned_full:
                     pickup.warned_full = True
-                    self.bus.publish("inventory_full", item_id=pickup.item_id)
+                    self.bus.publish("inventory_full", item=pickup.item)
         self.pickups = remaining
 
     def nearest_npc(self) -> Npc | None:

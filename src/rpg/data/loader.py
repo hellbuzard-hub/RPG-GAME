@@ -16,13 +16,19 @@ from typing import Any
 
 from rpg.core.errors import DataError
 from rpg.data.definitions import (
+    STAT_NAMES,
+    AffixDef,
+    AffixPosition,
     ClassDef,
     DialogueChoice,
     DialogueNode,
     DialogueTree,
     EnemyDef,
     GameConfig,
+    GearDrop,
+    ItemBaseDef,
     ItemDef,
+    ItemGenTables,
     ItemKind,
     ItemStack,
     LootEntry,
@@ -35,6 +41,9 @@ from rpg.data.definitions import (
     QuestObjective,
     QuestRewards,
     QuestState,
+    Rarity,
+    RarityDef,
+    StatRoll,
     TileDef,
 )
 from rpg.data.reader import JsonReader
@@ -54,12 +63,13 @@ class GameData:
     tiles: dict[str, TileDef]
     maps: dict[str, MapDef]
     quests: dict[str, QuestDef]
+    itemgen: ItemGenTables
 
 
 # --- individual parsers ------------------------------------------------------
 
 
-def _parse_stats(r: JsonReader, *, allow_negative: bool = False) -> Stats:
+def parse_stats(r: JsonReader, *, allow_negative: bool = False) -> Stats:
     """Parse a stat block. Base stats must be non-negative; bonuses may be negative."""
     lo_int = None if allow_negative else 0
     lo_float = None if allow_negative else 0.0
@@ -124,7 +134,7 @@ def _parse_item(item_id: str, r: JsonReader) -> ItemDef:
         max_stack=r.integer("max_stack", 1, minimum=1),
         value=r.integer("value", 0, minimum=0),
         heal=r.integer("heal", 0, minimum=0),
-        bonus=_parse_stats(r.obj("bonus", {}), allow_negative=True),
+        bonus=parse_stats(r.obj("bonus", {}), allow_negative=True),
     )
 
 
@@ -133,8 +143,8 @@ def _parse_class(class_id: str, r: JsonReader) -> ClassDef:
         id=class_id,
         name=r.string("name"),
         description=r.string("description", ""),
-        base_stats=_parse_stats(r.obj("base_stats")),
-        growth=_parse_stats(r.obj("growth")),
+        base_stats=parse_stats(r.obj("base_stats")),
+        growth=parse_stats(r.obj("growth")),
         color=r.color("color"),
         starting_items=tuple(
             _parse_stack(s, f"{r.source}.starting_items[{i}]")
@@ -170,7 +180,7 @@ def _parse_enemy(enemy_id: str, r: JsonReader) -> EnemyDef:
     return EnemyDef(
         id=enemy_id,
         name=r.string("name"),
-        stats=_parse_stats(r.obj("stats")),
+        stats=parse_stats(r.obj("stats")),
         xp_reward=r.integer("xp_reward", minimum=0),
         size=r.integer("size", minimum=1),
         color=r.color("color"),
@@ -181,6 +191,28 @@ def _parse_enemy(enemy_id: str, r: JsonReader) -> EnemyDef:
         loot=tuple(
             _parse_loot(raw, f"{r.source}.loot[{i}]") for i, raw in enumerate(r.array("loot", []))
         ),
+        gold=_int_range(r, "gold", (0, 0)),
+        gear=_parse_gear(r.obj("gear")) if r.has("gear") else None,
+    )
+
+
+def _int_range(r: JsonReader, key: str, default: tuple[int, int]) -> tuple[int, int]:
+    if not r.has(key):
+        return default
+    raw = r.array(key)
+    if len(raw) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) for v in raw):
+        raise DataError(r.source, f"field '{key}' must be [min, max] integers")
+    low, high = raw
+    if not 0 <= low <= high:
+        raise DataError(r.source, f"field '{key}' must satisfy 0 <= min <= max")
+    return low, high
+
+
+def _parse_gear(r: JsonReader) -> GearDrop:
+    return GearDrop(
+        chance=_fraction(r, "chance", 0.0),
+        level=r.integer("level", 1, minimum=1),
+        luck=r.number("luck", 0.0, minimum=0.0),
     )
 
 
@@ -188,7 +220,9 @@ def _parse_npc(npc_id: str, r: JsonReader) -> NpcDef:
     return NpcDef(npc_id, r.string("name"), r.string("dialogue"), r.color("color"))
 
 
-def _enum[E: (ObjectiveKind, QuestState)](r: JsonReader, key: str, kind: type[E]) -> E:
+def _enum[E: (ObjectiveKind, QuestState, AffixPosition)](
+    r: JsonReader, key: str, kind: type[E]
+) -> E:
     raw = r.string(key)
     try:
         return kind(raw)
@@ -271,6 +305,92 @@ def _parse_quest(quest_id: str, r: JsonReader) -> QuestDef:
             ),
         ),
     )
+
+
+def _parse_roll(r: JsonReader, stat_key: str = "stat") -> StatRoll:
+    stat = r.string(stat_key)
+    if stat not in STAT_NAMES:
+        expected = ", ".join(STAT_NAMES)
+        raise DataError(r.source, f"unknown stat '{stat}' (expected one of {expected})")
+    raw = r.array("range")
+    numeric = all(isinstance(v, int | float) and not isinstance(v, bool) for v in raw)
+    if len(raw) != 2 or not numeric:
+        raise DataError(r.source, "field 'range' must be [low, high] numbers")
+    low, high = float(raw[0]), float(raw[1])
+    if low > high:
+        raise DataError(r.source, "field 'range' must have low <= high")
+    return StatRoll(stat, low, high, r.number("per_level", 0.0))
+
+
+def _equipment_kind(raw: str, source: str) -> ItemKind:
+    if raw not in (ItemKind.WEAPON.value, ItemKind.ARMOR.value):
+        raise DataError(source, f"kind must be weapon or armor, not '{raw}'")
+    return ItemKind(raw)
+
+
+def _parse_itemgen(r: JsonReader) -> ItemGenTables:
+    rarities: dict[Rarity, RarityDef] = {}
+    for key, rr in r.obj("rarities").items():
+        try:
+            rarity = Rarity(key)
+        except ValueError:
+            raise DataError(rr.source, f"unknown rarity '{key}'") from None
+        rarities[rarity] = RarityDef(
+            rarity=rarity,
+            name=rr.string("name"),
+            weight=rr.number("weight", minimum=0.0),
+            affixes=_int_range(rr, "affixes", (0, 0)),
+            power=rr.number("power", 1.0, minimum=0.0),
+            value=rr.number("value", 1.0, minimum=0.0),
+        )
+    missing = [x.value for x in Rarity if x not in rarities]
+    if missing:
+        raise DataError(f"{r.source}.rarities", f"missing rarities: {', '.join(missing)}")
+
+    bases = {}
+    for key, br in r.obj("bases").items():
+        bases[key] = ItemBaseDef(
+            id=key,
+            name=br.string("name"),
+            kind=_equipment_kind(br.string("kind"), br.source),
+            icon=br.string("icon"),
+            min_level=br.integer("min_level", 1, minimum=1),
+            weight=br.number("weight", 1.0, minimum=0.0),
+            value=br.integer("value", minimum=0),
+            stats=tuple(
+                _parse_roll(JsonReader(raw, f"{br.source}.stats[{i}]"))
+                for i, raw in enumerate(br.array("stats"))
+            ),
+        )
+    if not bases:
+        raise DataError(f"{r.source}.bases", "at least one base is required")
+
+    affixes = {}
+    for key, ar in r.obj("affixes").items():
+        affixes[key] = AffixDef(
+            id=key,
+            name=ar.string("name"),
+            position=_enum(ar, "position", AffixPosition),
+            kinds=tuple(_equipment_kind(str(k), ar.source) for k in ar.array("kinds")),
+            min_level=ar.integer("min_level", 1, minimum=1),
+            weight=ar.number("weight", 1.0, minimum=0.0),
+            roll=_parse_roll(ar),
+        )
+    for kind in (ItemKind.WEAPON, ItemKind.ARMOR):
+        available = sum(1 for a in affixes.values() if kind in a.kinds)
+        most = max(rd.affixes[1] for rd in rarities.values())
+        if available < most:
+            raise DataError(
+                f"{r.source}.affixes",
+                f"{kind.value} items can roll {most} affixes but only {available} exist",
+            )
+
+    names = r.obj("legendary_names")
+    first = tuple(str(n) for n in names.array("first"))
+    second = tuple(str(n) for n in names.array("second"))
+    if not first or not second:
+        raise DataError(names.source, "legendary name lists must not be empty")
+    return ItemGenTables(rarities, bases, affixes, first, second)
 
 
 def _parse_tile(symbol: str, r: JsonReader) -> TileDef:
@@ -430,6 +550,7 @@ def load_game_data(directory: Path | None = None) -> GameData:
         tiles=tiles,
         maps={k: _parse_map(k, r, tiles) for k, r in _read_json(directory, "maps.json").items()},
         quests={k: _parse_quest(k, r) for k, r in _read_json(directory, "quests.json").items()},
+        itemgen=_parse_itemgen(_read_json(directory, "itemgen.json")),
     )
     if not data.classes:
         raise DataError("classes.json", "at least one class is required")

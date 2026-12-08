@@ -7,7 +7,7 @@ import pytest
 from rpg.core.errors import SaveError
 from rpg.core.events import EventBus
 from rpg.core.geometry import Vec2
-from rpg.data.definitions import EquipSlot, QuestState
+from rpg.data.definitions import EquipSlot, ItemKind, QuestState, Rarity
 from rpg.data.loader import GameData
 from rpg.entities.player import Player
 from rpg.systems.save_load import (
@@ -84,6 +84,43 @@ def test_round_trip_preserves_quests(world: World, game_data: GameData, tmp_path
     assert restored.quests.snapshot() == world.quests.snapshot()
     assert restored.quests.state("wolf_hunt") is QuestState.ACTIVE
     assert restored.quests.state("gel_for_ilsa") is QuestState.COMPLETED
+
+
+def test_round_trip_preserves_generated_items(
+    world: World, game_data: GameData, tmp_path: Path
+) -> None:
+    sword = world.item_generator.generate(3, kind=ItemKind.WEAPON, rarity=Rarity.EPIC)
+    cloak = world.item_generator.generate(2, kind=ItemKind.ARMOR)
+    world.player.inventory.add_item(sword)
+    world.player.equipment.equip(cloak)
+
+    path = tmp_path / "save.json"
+    save_game(world, path)
+    restored = load(path, game_data)
+    assert restored.player.inventory.count(sword.id) == 1
+    assert restored.player.inventory.slots[-1].item == sword
+    assert restored.player.equipment.get(EquipSlot.ARMOR) == cloak
+
+
+def test_version_2_equipment_ids_still_load(
+    world: World, game_data: GameData, tmp_path: Path
+) -> None:
+    path = tmp_path / "save.json"
+    data = snapshot(world)
+    data["version"] = 2
+    data["player"]["equipment"] = {"weapon": "iron_sword"}
+    for entry in data["player"]["inventory"]:
+        assert "item" in entry
+    path.write_text(json.dumps(data))
+    restored = load(path, game_data)
+    assert restored.player.equipment.get(EquipSlot.WEAPON) is game_data.items["iron_sword"]
+
+
+def test_invalid_generated_item(world: World, game_data: GameData, tmp_path: Path) -> None:
+    path = tmp_path / "save.json"
+    write_save(path, world, inventory=[{"generated": {"id": "x", "name": "x"}, "quantity": 1}])
+    with pytest.raises(SaveError, match="invalid"):
+        load(path, game_data)
 
 
 def test_version_1_save_loads_without_quests(

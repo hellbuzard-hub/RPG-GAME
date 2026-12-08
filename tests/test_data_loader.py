@@ -192,3 +192,33 @@ def test_dialogue_bad_quest_state(data_copy: Path) -> None:
     )
     with pytest.raises(DataError, match="must be one of available, active, ready, completed"):
         load_game_data(data_copy)
+
+
+def test_bundled_itemgen_loads() -> None:
+    data = load_game_data()
+    assert data.itemgen.bases and data.itemgen.affixes
+    assert data.enemies["skeleton"].gear is not None
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: d["bases"]["dagger"].update(kind="potion"), "must be weapon or armor"),
+        (lambda d: d["bases"]["dagger"]["stats"][0].update(stat="luck"), "unknown stat 'luck'"),
+        (lambda d: d["bases"]["dagger"]["stats"][0].update(range=[5, 1]), "low <= high"),
+        (lambda d: d["affixes"]["sharp"].update(position="middle"), "prefix, suffix"),
+        (lambda d: d["rarities"].pop("epic"), "missing rarities: epic"),
+        (lambda d: d["rarities"]["legendary"].update(affixes=[20, 20]), "only"),
+        (lambda d: d["legendary_names"].update(first=[]), "must not be empty"),
+    ],
+)
+def test_invalid_itemgen(data_copy: Path, change: Callable[[Any], None], message: str) -> None:
+    mutate(data_copy, "itemgen.json", change)
+    with pytest.raises(DataError, match=message):
+        load_game_data(data_copy)
+
+
+def test_bad_enemy_gold_range(data_copy: Path) -> None:
+    mutate(data_copy, "enemies.json", lambda d: d["slime"].update(gold=[9, 2]))
+    with pytest.raises(DataError, match="min <= max"):
+        load_game_data(data_copy)

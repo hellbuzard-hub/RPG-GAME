@@ -28,12 +28,31 @@ class EquipSlot(StrEnum):
     ARMOR = "armor"
 
 
+class Rarity(StrEnum):
+    """How special an item is. Generated items roll a rarity; content items are common."""
+
+    COMMON = "common"
+    UNCOMMON = "uncommon"
+    RARE = "rare"
+    EPIC = "epic"
+    LEGENDARY = "legendary"
+
+
 Color = tuple[int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
 class ItemDef:
-    """Template for an item."""
+    """Everything about an item.
+
+    Most items come from ``items.json``. Generated items (see
+    :mod:`rpg.systems.itemgen`) are ``ItemDef`` instances too, each with its
+    own unique id, so the inventory, equipment and saves treat both alike.
+
+    Attributes:
+        icon: Art id to draw this item with; defaults to the item's own id.
+        level: Item level of a generated item (0 for content items).
+    """
 
     id: str
     name: str
@@ -43,6 +62,14 @@ class ItemDef:
     value: int = 0
     heal: int = 0
     bonus: Stats = field(default_factory=Stats)
+    rarity: Rarity = Rarity.COMMON
+    icon: str | None = None
+    level: int = 0
+
+    @property
+    def icon_id(self) -> str:
+        """The art id to draw this item with."""
+        return self.icon or self.id
 
     @property
     def slot(self) -> EquipSlot | None:
@@ -87,6 +114,21 @@ class LootEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class GearDrop:
+    """An enemy's chance to drop a randomly generated weapon or armor piece.
+
+    Attributes:
+        chance: Probability (0-1) of a drop per kill.
+        level: Item level of the generated piece.
+        luck: Raises the odds of better rarities (0 = normal).
+    """
+
+    chance: float
+    level: int
+    luck: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class EnemyDef:
     """Template for an enemy type, including its AI tuning.
 
@@ -105,6 +147,8 @@ class EnemyDef:
     attack_cooldown: float
     knockback_resist: float = 0.0
     loot: tuple[LootEntry, ...] = ()
+    gold: tuple[int, int] = (0, 0)
+    gear: GearDrop | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +264,86 @@ class QuestDef:
     summary: str
     objectives: tuple[QuestObjective, ...]
     rewards: QuestRewards = field(default_factory=QuestRewards)
+
+
+# --- random item generation ----------------------------------------------------
+
+STAT_NAMES = ("max_hp", "attack", "defense", "speed", "crit_chance")
+"""The :class:`Stats` fields that generated items may roll."""
+
+
+class AffixPosition(StrEnum):
+    """Where an affix's name goes: "Keen Sword" (prefix) or "Sword of the Bear" (suffix)."""
+
+    PREFIX = "prefix"
+    SUFFIX = "suffix"
+
+
+@dataclass(frozen=True, slots=True)
+class StatRoll:
+    """A stat rolled in ``[low, high]``, plus ``per_level`` for each item level above 1."""
+
+    stat: str
+    low: float
+    high: float
+    per_level: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class RarityDef:
+    """How a rarity tier is rolled and how much it boosts an item.
+
+    Attributes:
+        weight: Relative odds of rolling this tier.
+        affixes: (min, max) number of affixes.
+        power: Multiplier applied to the item's positive stats.
+        value: Multiplier applied to the item's gold value.
+    """
+
+    rarity: Rarity
+    name: str
+    weight: float
+    affixes: tuple[int, int]
+    power: float
+    value: float
+
+
+@dataclass(frozen=True, slots=True)
+class ItemBaseDef:
+    """A kind of equipment generated items are built on, e.g. a longsword."""
+
+    id: str
+    name: str
+    kind: ItemKind
+    icon: str
+    min_level: int
+    weight: float
+    value: int
+    stats: tuple[StatRoll, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AffixDef:
+    """A named stat bonus that can roll on generated items, e.g. "of the Bear" (+HP)."""
+
+    id: str
+    name: str
+    position: AffixPosition
+    kinds: tuple[ItemKind, ...]
+    min_level: int
+    weight: float
+    roll: StatRoll
+
+
+@dataclass(frozen=True, slots=True)
+class ItemGenTables:
+    """Everything the item generator draws from (``itemgen.json``)."""
+
+    rarities: dict[Rarity, RarityDef]
+    bases: dict[str, ItemBaseDef]
+    affixes: dict[str, AffixDef]
+    legendary_first: tuple[str, ...]
+    legendary_second: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,8 +6,9 @@ import pygame
 
 from rpg.core.errors import GameError, SaveError
 from rpg.core.events import Event
+from rpg.core.geometry import Vec2
 from rpg.core.input import InputState
-from rpg.data.definitions import ItemKind, QuestDef
+from rpg.data.definitions import ItemDef, ItemKind, QuestDef, Rarity
 from rpg.entities.enemy import Enemy
 from rpg.systems.item_use import use_item
 from rpg.ui import input as keys
@@ -54,6 +55,7 @@ class GameplayScene(Scene):
         bus.subscribe("enemy_killed", self._on_enemy_killed)
         bus.subscribe("level_up", self._on_level_up)
         bus.subscribe("item_picked_up", self._on_item_picked_up)
+        bus.subscribe("gold_picked_up", self._on_gold_picked_up)
         bus.subscribe(
             "inventory_full", lambda _: self.messages.add("Inventory full!", theme.DANGER)
         )
@@ -75,8 +77,27 @@ class GameplayScene(Scene):
         self.renderer.on_level_up()
 
     def _on_item_picked_up(self, event: Event) -> None:
-        name = self.ctx.data.items[event.data["item_id"]].name
-        self.messages.add(f"Picked up {event.data['quantity']}x {name}", theme.HEAL)
+        item: ItemDef = event.data["item"]
+        quantity = event.data["quantity"]
+        if item.rarity is Rarity.COMMON:
+            self.messages.add(f"Picked up {quantity}x {item.name}", theme.HEAL)
+        else:
+            self.messages.add(f"Found {item.name} ({item.rarity.value})", theme.RARITY[item.rarity])
+        if item.rarity in (Rarity.EPIC, Rarity.LEGENDARY):
+            self.renderer.add_floating_text(
+                f"{item.rarity.value.upper()}!",
+                self.world.player.position - Vec2(0, 14),
+                theme.RARITY[item.rarity],
+                big=True,
+            )
+            self.renderer.celebrate()
+        self.renderer.on_pickup()
+
+    def _on_gold_picked_up(self, event: Event) -> None:
+        amount = event.data["amount"]
+        self.renderer.add_floating_text(
+            f"+{amount} gold", self.world.player.position - Vec2(0, 10), theme.ACCENT
+        )
         self.renderer.on_pickup()
 
     def _on_quest_started(self, event: Event) -> None:

@@ -8,11 +8,11 @@ from collections.abc import Callable
 import pygame
 
 from rpg.core.errors import GameError
-from rpg.data.definitions import EquipSlot, ItemDef, ItemKind
+from rpg.data.definitions import EquipSlot, ItemDef, Rarity
 from rpg.entities.player import Player
 from rpg.systems.item_use import unequip, use_item
 from rpg.ui import input as keys
-from rpg.ui import theme
+from rpg.ui import item_info, theme
 from rpg.ui.art.sprites import Facing
 from rpg.ui.context import AppContext
 from rpg.ui.scene import Scene
@@ -22,25 +22,6 @@ UNEQUIP_KEYS = {pygame.K_z: EquipSlot.WEAPON, pygame.K_x: EquipSlot.ARMOR}
 GRID_COLUMNS = 4
 SLOT_SIZE = 64
 SLOT_GAP = 8
-
-
-def describe_effect(item: ItemDef) -> str:
-    """One-line summary of what an item does, e.g. "ATK +6  CRIT +5%"."""
-    if item.kind is ItemKind.CONSUMABLE:
-        return f"Restores {item.heal} HP"
-    if item.kind is ItemKind.MATERIAL:
-        return f"Crafting material - worth {item.value}g"
-    b = item.bonus
-    parts = [
-        (b.attack, "ATK", "{:+d}"),
-        (b.defense, "DEF", "{:+d}"),
-        (b.max_hp, "HP", "{:+d}"),
-        (round(b.speed), "SPD", "{:+d}"),
-    ]
-    text = [f"{name} {fmt.format(value)}" for value, name, fmt in parts if value]
-    if b.crit_chance:
-        text.append(f"CRIT {b.crit_chance:+.0%}")
-    return "   ".join(text)
 
 
 class InventoryScene(Scene):
@@ -124,10 +105,11 @@ class InventoryScene(Scene):
                 SLOT_SIZE,
             )
             filled = i < len(inventory.slots)
-            theme.draw_slot(surface, rect, selected=filled and i == self.selected)
+            rarity = inventory.slots[i].item.rarity if filled else Rarity.COMMON
+            theme.draw_slot(surface, rect, selected=filled and i == self.selected, rarity=rarity)
             if filled:
                 slot = inventory.slots[i]
-                icon = pygame.transform.scale_by(self.ctx.sprites.icon(slot.item.id), 3)
+                icon = pygame.transform.scale_by(self.ctx.sprites.item_icon(slot.item), 3)
                 surface.blit(icon, icon.get_rect(center=rect.center))
                 if slot.quantity > 1:
                     theme.draw_text(
@@ -148,7 +130,7 @@ class InventoryScene(Scene):
             self._draw_details(
                 surface,
                 inventory.slots[self.selected].item,
-                pygame.Rect(right, grid_top + 200, panel.right - right - 24, 110),
+                pygame.Rect(right, grid_top + 200, panel.right - right - 24, 200),
             )
 
         if self.status:
@@ -185,8 +167,8 @@ class InventoryScene(Scene):
         fonts = self.ctx.fonts
         for row, slot_kind in enumerate(EquipSlot):
             rect = pygame.Rect(x, y + row * 70, SLOT_SIZE, SLOT_SIZE)
-            theme.draw_slot(surface, rect)
             item = self.player.equipment.get(slot_kind)
+            theme.draw_slot(surface, rect, rarity=item.rarity if item else Rarity.COMMON)
             label_x = rect.right + 12
             theme.draw_text(
                 surface,
@@ -200,10 +182,15 @@ class InventoryScene(Scene):
                     surface, "(empty)", fonts.normal, theme.TEXT_DIM, (label_x, rect.top + 32)
                 )
                 continue
-            icon = pygame.transform.scale_by(self.ctx.sprites.icon(item.id), 3)
+            icon = pygame.transform.scale_by(self.ctx.sprites.item_icon(item), 3)
             surface.blit(icon, icon.get_rect(center=rect.center))
             theme.draw_text(
-                surface, item.name, fonts.normal, theme.TEXT, (label_x, rect.top + 32), shadow=True
+                surface,
+                item.name,
+                fonts.normal,
+                item_info.name_color(item),
+                (label_x, rect.top + 32),
+                shadow=True,
             )
 
     def _draw_stats(self, surface: pygame.Surface, x: int, y: int) -> None:
@@ -224,25 +211,5 @@ class InventoryScene(Scene):
             theme.draw_text(surface, value, fonts.small, theme.TEXT, (cx + 46, cy))
 
     def _draw_details(self, surface: pygame.Surface, item: ItemDef, box: pygame.Rect) -> None:
-        fonts = self.ctx.fonts
         pygame.draw.line(surface, theme.GOLD_DARK, box.topleft, box.topright)
-        colors = {
-            ItemKind.CONSUMABLE: theme.HEAL,
-            ItemKind.WEAPON: theme.ACCENT,
-            ItemKind.ARMOR: (140, 180, 240),
-        }
-        theme.draw_text(
-            surface,
-            item.name,
-            fonts.large,
-            colors.get(item.kind, theme.TEXT),
-            (box.left, box.top + 12),
-            shadow=True,
-        )
-        theme.draw_text(
-            surface, describe_effect(item), fonts.small, theme.ACCENT, (box.left, box.top + 46)
-        )
-        y = box.top + 70
-        for line in theme.wrap_text(item.description, fonts.small, box.width):
-            theme.draw_text(surface, line, fonts.small, theme.TEXT, (box.left, y))
-            y += 20
+        item_info.draw_item_details(surface, self.ctx.fonts, item, self.player, box.move(0, 12))

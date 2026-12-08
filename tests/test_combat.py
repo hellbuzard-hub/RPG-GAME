@@ -1,15 +1,13 @@
 import random
-from dataclasses import replace
 
 import pytest
 
 from rpg.core.events import Event, EventBus
 from rpg.core.geometry import Vec2
-from rpg.data.definitions import EnemyDef, LootEntry
 from rpg.data.loader import GameData
 from rpg.entities.enemy import Enemy
 from rpg.entities.player import Player
-from rpg.systems.combat import CombatSystem, attack_area, roll_loot
+from rpg.systems.combat import CombatSystem, attack_area
 
 
 @pytest.fixture
@@ -109,22 +107,6 @@ def test_player_death_event(
     combat.enemy_strike(spawn(game_data, "skeleton", Vec2(120, 100)), player)
     assert not player.is_alive
     assert events[-1].name == "player_died"
-
-
-def test_roll_loot_respects_chance(game_data: GameData) -> None:
-    definition: EnemyDef = replace(
-        game_data.enemies["slime"],
-        loot=(LootEntry("slime_gel", 1.0, 2, 2), LootEntry("health_potion", 0.0)),
-    )
-    drops = roll_loot(definition, random.Random(0))
-    assert [(d.item_id, d.quantity) for d in drops] == [("slime_gel", 2)]
-
-
-def test_drop_loot_creates_pickups(combat: CombatSystem, game_data: GameData) -> None:
-    definition = replace(game_data.enemies["slime"], loot=(LootEntry("wolf_pelt", 1.0),))
-    pickups = combat.drop_loot(Enemy.spawn(definition, Vec2(50, 50)))
-    assert len(pickups) == 1
-    assert pickups[0].item_id == "wolf_pelt"
 
 
 def test_heavy_enemies_resist_knockback(game_data: GameData) -> None:

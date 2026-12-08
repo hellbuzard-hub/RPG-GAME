@@ -211,6 +211,7 @@ class Hud:
             outline=True,
         )
         theme.draw_key(surface, self.fonts.small, "1", (slot.left - 30, slot.top + 13))
+        theme.draw_gold(surface, self.fonts.small, world.player.gold, (right - 2, slot.bottom + 10))
         theme.draw_hints(
             surface,
             self.fonts.small,

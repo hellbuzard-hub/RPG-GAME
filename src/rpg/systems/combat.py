@@ -7,10 +7,9 @@ from dataclasses import dataclass
 
 from rpg.core.events import EventBus
 from rpg.core.geometry import Rect, Vec2
-from rpg.data.definitions import EnemyDef, GameConfig, ItemStack
+from rpg.data.definitions import GameConfig
 from rpg.entities.character import Character
 from rpg.entities.enemy import Enemy
-from rpg.entities.npc import Pickup
 from rpg.entities.player import Player
 from rpg.systems.damage import DamageResult, DamageRules, calculate_damage
 
@@ -34,15 +33,6 @@ def attack_area(position: Vec2, facing: Vec2, attacker_size: int, reach: float) 
     """The square in front of an attacker that a melee swing covers."""
     offset = facing.normalized() * (attacker_size / 2 + reach / 2)
     return Rect.centered(position + offset, reach, reach)
-
-
-def roll_loot(definition: EnemyDef, rng: random.Random) -> list[ItemStack]:
-    """Roll each loot entry independently and return what dropped."""
-    drops = []
-    for entry in definition.loot:
-        if rng.random() < entry.chance:
-            drops.append(ItemStack(entry.item_id, rng.randint(entry.min_qty, entry.max_qty)))
-    return drops
 
 
 class CombatSystem:
@@ -74,7 +64,7 @@ class CombatSystem:
         """Swing the player's weapon, hitting every enemy in the attack area.
 
         Does nothing if the attack is on cooldown. Killed enemies award XP;
-        call :meth:`drop_loot` to spawn their drops.
+        see :class:`~rpg.systems.loot.LootSystem` for their drops.
         """
         if not player.can_attack:
             return []
@@ -110,18 +100,3 @@ class CombatSystem:
         self._bus.publish("enemy_killed", enemy=enemy, xp=xp)
         if player.gain_xp(xp):
             self._bus.publish("level_up", level=player.level)
-
-    def drop_loot(self, enemy: Enemy) -> list[Pickup]:
-        """Roll an enemy's loot table and return pickups scattered around its body."""
-        pickups = []
-        for i, stack in enumerate(roll_loot(enemy.definition, self._rng)):
-            offset = Vec2((i % 3 - 1) * 12, (i // 3) * 12)
-            pickups.append(
-                Pickup(
-                    position=enemy.position + offset,
-                    size=12,
-                    item_id=stack.item_id,
-                    quantity=stack.quantity,
-                )
-            )
-        return pickups

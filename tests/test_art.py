@@ -5,6 +5,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame
 import pytest
 
+from rpg.data.definitions import Rarity
 from rpg.data.loader import GameData
 from rpg.ui.art.pixelart import mix, parse, shade, silhouette
 from rpg.ui.art.sprites import WALK_FRAMES, Facing, SpriteBank
@@ -70,6 +71,20 @@ def test_all_game_content_has_art(game_data: GameData, bank: SpriteBank) -> None
     assert [i for i in game_data.items if not bank.has_icon(i)] == []
     for item_id in game_data.items:
         assert bank.icon(item_id).get_size() == (16, 16)
+
+
+def test_generated_item_bases_have_icons(game_data: GameData, bank: SpriteBank) -> None:
+    for base in game_data.itemgen.bases.values():
+        assert bank.has_icon(base.icon), base.id
+        for rarity in Rarity:
+            assert bank.icon(base.icon, rarity).get_size() == (16, 16)
+
+
+def test_rarity_tints_generated_icons(bank: SpriteBank) -> None:
+    common = bank.icon("gen_sword", Rarity.COMMON)
+    epic = bank.icon("gen_sword", Rarity.EPIC)
+    assert common.get_at((10, 5)) != epic.get_at((10, 5))  # the blade changes colour
+    assert common.get_at((2, 13)) == epic.get_at((2, 13))  # the handle doesn't
 
 
 def test_flash_is_cached(bank: SpriteBank) -> None:

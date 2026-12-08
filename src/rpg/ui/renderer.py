@@ -26,7 +26,7 @@ from rpg.entities.player import Player
 from rpg.ui import theme
 from rpg.ui.art import markers
 from rpg.ui.art.pixelart import Color, glow, mix, shade, tinted
-from rpg.ui.art.sprites import Facing, SpriteBank
+from rpg.ui.art.sprites import RARITY_TINTS, Facing, SpriteBank
 from rpg.ui.art.tiles import ART_TILE, TilePainter
 from rpg.ui.camera import Camera
 from rpg.ui.effects import (
@@ -110,7 +110,7 @@ class WorldRenderer:
         self._time = 0.0
         self._dust_timer = 0.0
         self._shadow_cache: dict[int, pygame.Surface] = {}
-        self._small_icons: dict[str, pygame.Surface] = {}
+        self._small_icons: dict[tuple[str, str], pygame.Surface] = {}
         self._vignette: pygame.Surface | None = None
 
     # --- reactions to gameplay events -----------------------------------------------
@@ -340,14 +340,30 @@ class WorldRenderer:
     def _draw_pickups(self, to_canvas: Callable[[Vec2], tuple[int, int]]) -> None:
         for pickup in self.world.pickups:
             x, y = to_canvas(pickup.position)
-            if pickup.item_id not in self._small_icons:
-                self._small_icons[pickup.item_id] = pygame.transform.scale(
-                    self.sprites.icon(pickup.item_id), (12, 12)
-                )
             bob = round(math.sin(self._time * 4 + x * 0.3) * 1.5)
-            shadow = self._shadow(8)
-            self.canvas.blit(shadow, (x - 4, y + 2))
-            self.canvas.blit(self._small_icons[pickup.item_id], (x - 6, y - 9 + bob))
+            self.canvas.blit(self._shadow(8), (x - 4, y + 2))
+            if pickup.item is None:
+                coin = markers.coin()
+                self.canvas.blit(coin, (x - coin.get_width() // 2, y - 7 + bob))
+                continue
+            item = pickup.item
+            tint = RARITY_TINTS.get(item.rarity)
+            if tint is not None:
+                # Better loot glows and sends up a faint beam so it can't be missed.
+                pulse = 0.7 + 0.3 * math.sin(self._time * 3 + x)
+                halo = glow(tint, 9, max(1, round(3 * pulse)))
+                r = halo.get_width() // 2
+                self.canvas.blit(halo, (x - r, y - 3 - r), special_flags=pygame.BLEND_ADD)
+                beam = pygame.Surface((2, 26), pygame.SRCALPHA)
+                for i in range(26):
+                    beam.fill((*tint, round(90 * pulse * i / 26)), (0, i, 2, 1))
+                self.canvas.blit(beam, (x - 1, y - 30), special_flags=pygame.BLEND_ADD)
+            key = (item.icon_id, item.rarity.value)
+            if key not in self._small_icons:
+                self._small_icons[key] = pygame.transform.scale(
+                    self.sprites.item_icon(item), (12, 12)
+                )
+            self.canvas.blit(self._small_icons[key], (x - 6, y - 9 + bob))
 
     def _draw_entity(
         self,

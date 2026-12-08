@@ -6,6 +6,7 @@ from typing import Literal
 
 import pygame
 
+from rpg.data.definitions import Rarity
 from rpg.ui.art.markers import coin
 
 Color = tuple[int, int, int]
@@ -17,6 +18,14 @@ ACCENT: Color = (232, 170, 70)
 DANGER: Color = (214, 70, 60)
 HEAL: Color = (110, 210, 120)
 XP: Color = (90, 150, 230)
+RARITY: dict[Rarity, Color] = {
+    Rarity.COMMON: TEXT,
+    Rarity.UNCOMMON: (120, 220, 130),
+    Rarity.RARE: (110, 165, 255),
+    Rarity.EPIC: (205, 130, 255),
+    Rarity.LEGENDARY: (255, 176, 60),
+}
+"""Text and frame colour for each item rarity."""
 PANEL: tuple[int, int, int, int] = (20, 18, 26, 225)
 PANEL_BORDER: Color = (120, 100, 70)
 OUTLINE: Color = (16, 12, 20)
@@ -102,10 +111,22 @@ def draw_panel(surface: pygame.Surface, rect: pygame.Rect, alpha: int = 238) -> 
     surface.blit(_panel_cache[key], rect.topleft)
 
 
-def draw_slot(surface: pygame.Surface, rect: pygame.Rect, *, selected: bool = False) -> None:
-    """A recessed square for an item or portrait."""
+def draw_slot(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    *,
+    selected: bool = False,
+    rarity: Rarity = Rarity.COMMON,
+) -> None:
+    """A recessed square for an item or portrait; uncommon and better items get a coloured frame."""
     pygame.draw.rect(surface, SLOT, rect, border_radius=4)
     pygame.draw.line(surface, (0, 0, 0), rect.topleft, (rect.right - 1, rect.top), 2)
+    if rarity is not Rarity.COMMON:
+        glow_color = RARITY[rarity]
+        inner = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(inner, (*glow_color, 40), inner.get_rect(), border_radius=4)
+        surface.blit(inner, rect)
+        pygame.draw.rect(surface, glow_color, rect.inflate(-4, -4), width=1, border_radius=3)
     pygame.draw.rect(
         surface,
         GOLD if selected else (70, 58, 74),

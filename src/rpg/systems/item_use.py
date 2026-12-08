@@ -38,12 +38,12 @@ def _equip(player: Player, item: ItemDef) -> str:
     assert item.slot is not None
     previous = equipment.get(item.slot)
     inventory.remove(item.id)
-    if previous is not None and inventory.space_for(previous.id) < 1:
-        inventory.add(item.id)  # always fits: we just freed its space
+    if previous is not None and inventory.space_for_item(previous) < 1:
+        inventory.add_item(item)  # always fits: we just freed its space
         raise InventoryError(f"No room to swap out {previous.name}")
     equipment.equip(item)
     if previous is not None:
-        inventory.add(previous.id)
+        inventory.add_item(previous)
     player.clamp_hp()
     return f"Equipped {item.name}"
 
@@ -57,9 +57,9 @@ def unequip(player: Player, slot: EquipSlot) -> str:
     item = player.equipment.get(slot)
     if item is None:
         raise InventoryError(f"Nothing equipped as {slot.value}")
-    if player.inventory.space_for(item.id) < 1:
+    if player.inventory.space_for_item(item) < 1:
         raise InventoryError("Inventory is full")
     player.equipment.unequip(slot)
-    player.inventory.add(item.id)
+    player.inventory.add_item(item)
     player.clamp_hp()
     return f"Unequipped {item.name}"
